@@ -19,3 +19,6 @@ __pycache__/
 C64Den (*)/
 C64Den (*).zip
 *.zip
+
+# Private working notes live next to the repo, not in it
+HANDOFF.md
