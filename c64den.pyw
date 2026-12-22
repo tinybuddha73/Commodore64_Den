@@ -48,6 +48,10 @@ if WIN:
     U = ctypes.windll.user32
     U.SetParent.argtypes = [wintypes.HWND, wintypes.HWND]
     U.SetFocus.argtypes = [wintypes.HWND]
+    U.GetFocus.restype = wintypes.HWND
+    U.GetForegroundWindow.restype = wintypes.HWND
+    U.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+    U.GetAncestor.restype = wintypes.HWND
     U.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
     U.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_long]
     U.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
@@ -568,7 +572,8 @@ class Den:
                         self.root.geometry(self.old_size)
                     self.status["text"] = "VICE OPENED IN ITS OWN WINDOW."
                     return
-        self.root.after(250 if not self.hwnd else 500, self.tick)
+        self.keep_focus()
+        self.root.after(250, self.tick)
 
     def fit(self):
         if self.hwnd:
@@ -597,6 +602,7 @@ class Den:
         self.tv_canvas.bind("<Configure>", lambda _: self.layout_tv())
         self.tv_canvas.bind("<Double-Button-1>", lambda _: self.tv_fullscreen())
         tv.bind("<Escape>", lambda _: tv.attributes("-fullscreen", False))
+        tv.bind("<FocusIn>", lambda e: self.focus_vice() if e.widget is tv else None)
         tv.protocol("WM_DELETE_WINDOW", self.pop_in)
         self.stage_note.place(relx=0.5, rely=0.5, anchor="center")
         self.buttons["POP OUT"]["text"] = "POP IN"
@@ -674,6 +680,23 @@ class Den:
     def focus_vice(self):
         if self.hwnd:
             U.SetFocus(self.hwnd)
+
+    def keep_focus(self):
+        """Give VICE the keyboard whenever its window is the active one but it doesn't have it.
+        Windows doesn't do this by itself for a window that lives inside another program's frame."""
+        if not (WIN and self.hwnd and self.target):
+            return
+        top = U.GetAncestor(self.target.winfo_id(), 2)  # the Den or TV window that holds VICE
+        if U.GetForegroundWindow() != top or U.GetFocus() == self.hwnd:
+            return
+        if self.tv:
+            self.focus_vice()  # the TV window has nothing to type into, so always hand it over
+        else:
+            # In the Den window the notes box needs the keyboard too: only when the mouse is on the screen
+            px, py = self.stage.winfo_pointerxy()
+            sx, sy = self.stage.winfo_rootx(), self.stage.winfo_rooty()
+            if sx <= px < sx + self.stage.winfo_width() and sy <= py < sy + self.stage.winfo_height():
+                self.focus_vice()
 
     def open_finder(self):
         if self.finder and self.finder.win.winfo_exists():
