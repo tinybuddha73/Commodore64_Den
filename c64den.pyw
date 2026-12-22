@@ -27,13 +27,20 @@ BLUE, LIGHT, FONT = "#40318D", "#A5A5FF", ("Courier New", 12, "bold")
 
 
 try:
-    from PIL import Image, ImageTk
+    from PIL import Image, ImageDraw, ImageTk
 except ImportError:  # the TV frame is optional; without Pillow the TV window is plain black
     Image = ImageTk = None
 
 # Where the TV picture's glass is, as fractions of the image (left, top, right, bottom)
 TV_GLASS = (195 / 1152, 205 / 864, 796 / 1152, 665 / 864)
 TV_RATIO = 1152 / 864
+# The floating TV: the part of the photo that is the TV, its rounded body (the rest is see-through),
+# and the colour Windows treats as "see-through".
+TV_CROP = (80, 85, 1075, 780)
+TV_BODY = (88, 94, 1064, 770)
+TV_RADIUS = 42
+TV_KEY = "#010101"
+TV_CW, TV_CH = TV_CROP[2] - TV_CROP[0], TV_CROP[3] - TV_CROP[1]
 
 
 def asset(name):
@@ -52,6 +59,9 @@ if WIN:
     U.GetForegroundWindow.restype = wintypes.HWND
     U.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
     U.GetAncestor.restype = wintypes.HWND
+    U.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+    U.MonitorFromWindow.restype = wintypes.HANDLE
+    U.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
     U.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
     U.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_long]
     U.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
@@ -78,6 +88,28 @@ if WIN:
         style &= ~(0x00C00000 | 0x00040000 | 0x80000000 | 0x00080000 | 0x00020000 | 0x00010000)
         U.SetWindowLongW(hwnd, -16, style | 0x40000000)
         U.SetParent(hwnd, parent_hwnd)
+
+    class _MONITORINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
+                    ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+
+    def monitor_rect(widget):
+        """(left, top, right, bottom) of the screen this widget's window is mostly on."""
+        top = U.GetAncestor(widget.winfo_id(), 2)
+        mon = U.MonitorFromWindow(wintypes.HWND(top), 2)
+        info = _MONITORINFO()
+        info.cbSize = ctypes.sizeof(info)
+        U.GetMonitorInfoW(mon, ctypes.byref(info))
+        r = info.rcMonitor
+        return r.left, r.top, r.right, r.bottom
+
+    def strip_frame(widget):
+        """Take the title bar and border off a Tk window. It stays a normal window (taskbar, focus)."""
+        top = U.GetAncestor(widget.winfo_id(), 2)
+        style = U.GetWindowLongW(top, -16) & 0xFFFFFFFF
+        style &= ~(0x00C00000 | 0x00040000 | 0x00080000 | 0x00020000 | 0x00010000)
+        U.SetWindowLongW(top, -16, style)
+        U.SetWindowPos(top, None, 0, 0, 0, 0, 0x27)  # no move, no size, no z-order, frame changed
 
     def size_window(hwnd, width, height):
         U.SetWindowPos(hwnd, None, 0, 0, max(width, 1), max(height, 1), 0x4 | 0x40)
@@ -579,7 +611,8 @@ class Den:
         if self.hwnd:
             size_window(self.hwnd, self.target.winfo_width(), self.target.winfo_height())
 
-    # ---- TV window: the game pops out of the Den into a retro TV you can drag to a real screen
+    # ---- The TV: the game pops out of the Den into a free-floating retro TV. No title bar,
+    # no border: just the TV, rounded like the real thing, with the desktop showing around it.
     def toggle_tv(self):
         if self.tv:
             self.pop_in()
@@ -588,52 +621,95 @@ class Den:
 
     def pop_out(self):
         tv = self.tv = tk.Toplevel(self.root)
-        tv.title("C64 Den TV  (double-click the frame for full screen)")
-        tv.geometry("800x600")
-        tv.configure(bg="black")
-        self.tv_canvas = tk.Canvas(tv, bg="black", highlightthickness=0)
+        tv.title("C64 Den TV")
+        tv.configure(bg=TV_KEY)
+        self.tv_full, self.tv_restore, self.tv_drag = False, None, None
+        self.tv_canvas = tk.Canvas(tv, bg=TV_KEY, highlightthickness=0)
         self.tv_canvas.pack(fill="both", expand=True)
         self.tv_stage = tk.Frame(self.tv_canvas, bg="black")
         self.tv_stage.bind("<Configure>", lambda _: self.fit())
         self.tv_stage.bind("<Enter>", lambda _: self.focus_vice())
-        self.tv_art = None
+        self.tv_art = self.tv_cut = None
         if Image and asset("tv.jpg").is_file():
-            self.tv_art = Image.open(asset("tv.jpg"))
-        self.tv_canvas.bind("<Configure>", lambda _: self.layout_tv())
-        self.tv_canvas.bind("<Double-Button-1>", lambda _: self.tv_fullscreen())
-        tv.bind("<Escape>", lambda _: tv.attributes("-fullscreen", False))
+            self.tv_art = Image.open(asset("tv.jpg")).convert("RGB")
+            self.tv_cut = self.make_cutout()
+        c = self.tv_canvas
+        c.bind("<Configure>", lambda _: self.layout_tv())
+        c.bind("<ButtonPress-1>", self.tv_press)
+        c.bind("<B1-Motion>", self.tv_motion)
+        c.bind("<ButtonRelease-1>", lambda _: setattr(self, "tv_drag", None))
+        c.bind("<Motion>", self.tv_hover)
+        c.bind("<Double-Button-1>", lambda _: self.tv_fullscreen())
+        c.bind("<MouseWheel>", lambda e: self.tv_scale(1.08 if e.delta > 0 else 1 / 1.08))
+        c.bind("<Button-3>", self.tv_menu)
+        self.tv_keep_top = tk.BooleanVar(value=False)
         tv.bind("<FocusIn>", lambda e: self.focus_vice() if e.widget is tv else None)
         tv.protocol("WM_DELETE_WINDOW", self.pop_in)
+        self.stage_note["text"] = ("PLAYING ON THE TV.\n\nDRAG THE TV TO MOVE IT.\nMOUSE WHEEL OR THE CORNER\n"
+                                   "RESIZES IT. RIGHT-CLICK FOR MORE.\n\nCLICK POP IN TO BRING IT BACK.")
         self.stage_note.place(relx=0.5, rely=0.5, anchor="center")
         self.buttons["POP OUT"]["text"] = "POP IN"
         self.target = self.tv_stage
+        width, self.tv_dw, self.tv_dh = 760, 0, 0
+        height = round(width * TV_CH / TV_CW)
+        left, top = self.root.winfo_rootx() + 60, self.root.winfo_rooty() + 60
+        tv.geometry(f"{width}x{height}+{left}+{top}")
+        tv.update()
+        if WIN:
+            strip_frame(tv)
+            tv.attributes("-transparentcolor", TV_KEY)
+            # Tk still counts the title bar we just removed, so the window comes out a little too big.
+            # Measure by how much, once, and take it off every size we ask for from here on.
+            tv.geometry(f"{width}x{height}+{left}+{top}")
+            tv.update()
+            self.tv_dw, self.tv_dh = tv.winfo_width() - width, tv.winfo_height() - height
+            self.tv_geo(width, height, f"+{left}+{top}")
+            tv.update()
         embed_window(self.hwnd, self.tv_stage.winfo_id())
         self.layout_tv()
         self.focus_vice()
 
+    def make_cutout(self):
+        """The TV from the photo, cropped, with everything outside its rounded body masked off."""
+        cx, cy = TV_CROP[0], TV_CROP[1]
+        art = self.tv_art.crop(TV_CROP)
+        mask = Image.new("L", art.size, 0)
+        x0, y0, x1, y1 = TV_BODY
+        ImageDraw.Draw(mask).rounded_rectangle((x0 - cx, y0 - cy, x1 - cx, y1 - cy), TV_RADIUS, fill=255)
+        return art, mask
+
     def layout_tv(self):
-        """Draw the TV as large as fits, keep its shape, and put VICE's screen in the glass."""
+        """Draw the TV to fit the window and put VICE's screen in the glass."""
         if not self.tv:
             return
         w, h = self.tv_canvas.winfo_width(), self.tv_canvas.winfo_height()
         if w < 50 or h < 50:
             return
-        tw, th = (w, int(w / TV_RATIO)) if w / h < TV_RATIO else (int(h * TV_RATIO), h)
-        ox, oy = (w - tw) // 2, (h - th) // 2
         self.tv_canvas.delete("art")
-        if self.tv_art:
-            art = self.tv_art.resize((tw, th), Image.BILINEAR).convert("RGB")
-            if tw < w or th < h:
-                art = self.extend_backdrop(art, w, h, ox, oy)
-                self.tv_photo = ImageTk.PhotoImage(art)
-                self.tv_canvas.create_image(0, 0, image=self.tv_photo, anchor="nw", tags="art")
-            else:
-                self.tv_photo = ImageTk.PhotoImage(art)
-                self.tv_canvas.create_image(ox, oy, image=self.tv_photo, anchor="nw", tags="art")
-        left, top, right, bottom = TV_GLASS
         self.tv_canvas.delete("glass")
-        self.tv_canvas.create_window(ox + int(left * tw), oy + int(top * th), anchor="nw",
-                                     width=int((right - left) * tw), height=int((bottom - top) * th),
+        gl, gt, gr, gb = TV_GLASS
+        if self.tv_full:  # full screen: the whole photo, its dark backdrop stretched to fill the screen
+            tw, th = (w, int(w / TV_RATIO)) if w / h < TV_RATIO else (int(h * TV_RATIO), h)
+            ox, oy = (w - tw) // 2, (h - th) // 2
+            if self.tv_art:
+                art, px, py = self.tv_art.resize((tw, th), Image.BILINEAR), ox, oy
+                if tw < w or th < h:  # the widened picture already includes the offset
+                    art, px, py = self.extend_backdrop(art, w, h, ox, oy), 0, 0
+                self.tv_photo = ImageTk.PhotoImage(art)
+                self.tv_canvas.create_image(px, py, image=self.tv_photo, anchor="nw", tags="art")
+            gx, gy, gw, gh = ox + gl * tw, oy + gt * th, (gr - gl) * tw, (gb - gt) * th
+        else:  # floating: only the TV itself, rounded, with see-through corners
+            if self.tv_cut:
+                art, mask = self.tv_cut
+                out = Image.new("RGB", (w, h), TV_KEY)
+                hard = mask.resize((w, h), Image.BILINEAR).point(lambda p: 255 if p >= 128 else 0)
+                out.paste(art.resize((w, h), Image.BILINEAR), (0, 0), hard)
+                self.tv_photo = ImageTk.PhotoImage(out)
+                self.tv_canvas.create_image(0, 0, image=self.tv_photo, anchor="nw", tags="art")
+            cx, cy = TV_CROP[0] / 1152, TV_CROP[1] / 864
+            sx, sy = (1152 / TV_CW) * w, (864 / TV_CH) * h
+            gx, gy, gw, gh = (gl - cx) * sx, (gt - cy) * sy, (gr - gl) * sx, (gb - gt) * sy
+        self.tv_canvas.create_window(int(gx), int(gy), anchor="nw", width=int(gw), height=int(gh),
                                      window=self.tv_stage, tags="glass")
 
     @staticmethod
@@ -654,9 +730,73 @@ class Den:
             full.paste(wide.crop((0, th - 4, w, th - 3)).resize((w, h - oy - th)), (0, oy + th))
         return full
 
+    # -- moving, resizing and the right-click menu (the TV has no title bar, so it does these itself)
+    def in_grip(self, event):
+        w, h = self.tv_canvas.winfo_width(), self.tv_canvas.winfo_height()
+        return not self.tv_full and event.x > w - 50 and event.y > h - 50
+
+    def tv_press(self, event):
+        self.tv_drag = ("size" if self.in_grip(event) else "move",
+                        event.x_root, event.y_root, self.tv.winfo_x(), self.tv.winfo_y(), self.tv.winfo_width())
+
+    def tv_motion(self, event):
+        if not self.tv_drag or self.tv_full:
+            return
+        mode, x0, y0, wx, wy, w0 = self.tv_drag
+        if mode == "move":
+            self.tv.geometry(f"+{wx + event.x_root - x0}+{wy + event.y_root - y0}")
+        else:
+            self.tv_set_width(w0 + (event.x_root - x0))
+
+    def tv_hover(self, event):
+        self.tv_canvas.config(cursor="size_nw_se" if self.in_grip(event) else "fleur")
+
+    def tv_geo(self, w, h, pos=""):
+        """Set the TV window's size (and position) exactly, allowing for Tk's leftover frame."""
+        self.tv.geometry(f"{w - self.tv_dw}x{h - self.tv_dh}{pos}")
+
+    def tv_set_width(self, width):
+        left, top, right, bottom = monitor_rect(self.tv) if WIN else (0, 0, 3000, 2000)
+        width = int(max(320, min(width, right - left)))
+        self.tv_geo(width, round(width * TV_CH / TV_CW))
+
+    def tv_scale(self, factor):
+        if self.tv and not self.tv_full:
+            self.tv_set_width(self.tv.winfo_width() * factor)
+
+    def tv_menu(self, event):
+        menu = tk.Menu(self.tv, tearoff=0, font=FONT, bg=LIGHT, fg=BLUE, activebackground=BLUE,
+                       activeforeground=LIGHT)
+        menu.add_command(label="POP IN", command=self.pop_in)
+        menu.add_command(label="EXIT FULL SCREEN" if self.tv_full else "FULL SCREEN", command=self.tv_fullscreen)
+        if not self.tv_full:
+            menu.add_command(label="BIGGER", command=lambda: self.tv_scale(1.25))
+            menu.add_command(label="SMALLER", command=lambda: self.tv_scale(0.8))
+        menu.add_checkbutton(label="KEEP ON TOP", variable=self.tv_keep_top, command=self.tv_top)
+        menu.tk_popup(event.x_root, event.y_root)
+
+    def tv_top(self):
+        self.tv.attributes("-topmost", bool(self.tv_keep_top.get()) or self.tv_full)
+
     def tv_fullscreen(self):
-        if self.tv:
-            self.tv.attributes("-fullscreen", not self.tv.attributes("-fullscreen"))
+        """Fill the screen the TV is on (works on a second display or a real TV)."""
+        if not self.tv:
+            return
+        if self.tv_full:
+            self.tv_full = False
+            w, h, x, y = self.tv_restore
+            self.tv_geo(w, h, f"+{x}+{y}")
+        else:
+            self.tv_restore = (self.tv.winfo_width(), self.tv.winfo_height(), self.tv.winfo_x(), self.tv.winfo_y())
+            left, top, right, bottom = monitor_rect(self.tv) if WIN else (0, 0, self.tv.winfo_screenwidth(),
+                                                                         self.tv.winfo_screenheight())
+            self.tv_full = True
+            wide, high, pos = right - left, bottom - top, f"+{left}+{top}"
+            # Note: a window exactly as tall as the screen comes out 22 px taller (Windows does this).
+            # The extra hangs off the bottom edge of the screen, so nothing visible is lost.
+            self.tv_geo(wide, high, pos)
+        self.tv.update()  # let Tk apply the new size and position before anything else touches the window
+        self.tv_top()
 
     def pop_in(self):
         if not self.tv:

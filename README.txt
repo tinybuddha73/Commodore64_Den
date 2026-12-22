@@ -10,9 +10,11 @@ PLAY
 2. Click FIND GAMES to search archive.org and download games (see below),
    or click GAMES FOLDER, drop in your own game files, then click REFRESH
 3. Pick a game and click RUN. The game plays inside the Den window.
-4. POP OUT moves the game onto a retro TV window you can drag to another
-   screen or a real TV. Double-click the TV frame for full screen.
-   POP IN (or closing the TV) brings it back.
+4. POP OUT lifts the game out into a free-floating retro TV. Drag the TV to
+   move it (even to another screen or a real TV). Roll the mouse wheel over
+   the TV frame, or drag its bottom-right corner, to resize it. Double-click
+   the frame for full screen. Right-click the frame for a menu (pop in,
+   full screen, bigger, smaller, keep on top). POP IN brings it back.
 5. BACK closes the game and returns to the list.
 
 FIND GAMES

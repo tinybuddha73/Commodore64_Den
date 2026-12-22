@@ -30,7 +30,7 @@ What it does now:
 - Picks up `.d64 .d71 .d81 .g64 .t64 .tap .prg .crt` in `games/`, including subfolders
 - RUN, double-click or Enter starts `x64sc -autostart <file>` and shows the C64 screen inside the Den window, with the notes box beside it
 - BACK (or quitting VICE) closes the game and returns to the list
-- POP OUT moves the game into a separate window framed like a retro TV. It can be resized, dragged to another screen, and double-click on the frame goes full screen. POP IN or closing that window puts it back
+- POP OUT lifts the game into a free-floating retro TV: no title bar or border, rounded corners, the desktop shows around it. Drag the TV to move it, mouse wheel or the bottom-right corner to resize (shape stays fixed), double-click the frame for full screen on whichever monitor it's on, right-click the frame for a menu. POP IN puts it back
 - Finds `VICE/x64sc.exe` by itself. FIND VICE is only a fallback for a different copy of VICE
 - If VICE's window can't be captured within about 20 seconds, VICE just opens in its own window and the status line says so
 - FIND GAMES opens a search of archive.org's C64 software (no account or key). Results are 10 a page, most popular first. Click a game to check it, up to 3 at a time, then DOWNLOAD. Files download one at a time with a progress bar. Each game lands in its own folder under `games/`, and the list refreshes by itself
@@ -47,6 +47,9 @@ What it does now:
 - The archive's C64 library is huge and unfiltered. It includes commercial games and some adult titles. The app can't tell what's free, so the "only games I own or released free" rule is on me. The window says so at the top.
 
 ## How embedding works (so it doesn't surprise me later)
+
+- The TV is a normal Tk window with its title bar stripped via Win32 (not overrideredirect, so it keeps taskbar and focus) and a see-through colour key (`#010101`) for the corners. Tk keeps counting the removed title bar, so the app measures that padding once and subtracts it from every size it asks for.
+- VICE gets the keyboard back whenever the TV (or the play area, with the mouse over it) is the active window. Windows doesn't do that by itself for a window that lives inside another program's frame.
 
 VICE is a separate program. The app finds its window by process id, strips the title bar and re-parents it into a frame (Windows only, via ctypes). Things to know:
 
@@ -89,8 +92,9 @@ Also tested: FIND GAMES against the live archive.org (searches, the 3-game cap, 
 - REFRESH goes back to the top of the list
 - Downloaded games show their archive file name in the list (like `RIVER_RAID_1984_ACTIVISION`), not a tidy title
 - Zip-only archive items aren't downloadable yet
-- The TV window doesn't remember its position or full-screen choice between runs
-- Keys go to the TV window only after clicking its screen. Esc to leave full screen works only if focus isn't on VICE, so double-click the frame instead
+- The TV doesn't remember its position or size between runs
+- Leave TV full screen with a double-click or right-click on the frame (keys go to VICE, not the TV)
+- A full-screen TV comes out 22 px taller than the monitor (Windows does this to a window exactly as tall as the screen). The extra hangs off the bottom edge
 
 ## Next steps
 
