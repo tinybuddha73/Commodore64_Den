@@ -50,6 +50,15 @@ jobs:
           }
           Compress-Archive -Path C64Den -DestinationPath C64Den.zip
 
+      # Also attach the zip to the run page (Artifacts box). It expires by itself after 7 days;
+      # the releases below are the permanent copies.
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: C64Den
+          path: C64Den.zip
+          retention-days: 7
+
       - name: Publish release
         shell: pwsh
         env:
