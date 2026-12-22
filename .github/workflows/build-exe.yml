@@ -1,0 +1,75 @@
+name: Build Windows exe
+
+# Run it from the Actions tab: "Build Windows exe" > "Run workflow".
+# Each run publishes a release (C64Den.zip with the exe, VICE and the TV picture),
+# then deletes every release except the newest two: the current one and one previous.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  VICE_VERSION: "3.10"
+  VICE_URL: https://github.com/VICE-Team/svn-mirror/releases/download/3.10.0/SDL2VICE-3.10-win64.zip
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install build tools
+        run: pip install pyinstaller pillow
+
+      - name: Build C64Den.exe
+        run: python -m PyInstaller --onefile --windowed --name C64Den --add-data "assets;assets" c64den.pyw
+
+      - name: Download VICE
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri $env:VICE_URL -OutFile vice.zip
+          Expand-Archive vice.zip vice_x
+          if (-not (Test-Path "vice_x\SDL2VICE-3.10-win64\x64sc.exe")) { throw "x64sc.exe not found in the VICE download" }
+
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory C64Den | Out-Null
+          Copy-Item dist\C64Den.exe C64Den\
+          Copy-Item README.txt C64Den\
+          Copy-Item assets C64Den\assets -Recurse
+          New-Item -ItemType Directory C64Den\games | Out-Null
+          Move-Item vice_x\SDL2VICE-3.10-win64 C64Den\VICE
+          foreach ($f in "C64Den\C64Den.exe", "C64Den\VICE\x64sc.exe", "C64Den\assets\tv.jpg") {
+            if (-not (Test-Path $f)) { throw "Missing from package: $f" }
+          }
+          Compress-Archive -Path C64Den -DestinationPath C64Den.zip
+
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "build-${{ github.run_number }}"
+          gh release create $tag C64Den.zip --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA `
+            --title "C64 Den build ${{ github.run_number }}" `
+            --notes "Unzip, keep the folder together, run C64Den.exe. Includes VICE $env:VICE_VERSION (SDL2). Built from commit $env:GITHUB_SHA."
+
+      - name: Keep only the newest two releases
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # gh lists newest first. Skip the first two, delete the rest and their tags.
+          $old = gh release list --repo $env:GITHUB_REPOSITORY --limit 200 --json tagName --jq '.[2:][].tagName'
+          foreach ($tag in $old) {
+            if ($tag) {
+              Write-Host "Deleting old release $tag"
+              gh release delete $tag --repo $env:GITHUB_REPOSITORY --cleanup-tag --yes
+            }
+          }

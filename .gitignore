@@ -1,0 +1,16 @@
+# Your games and notes stay on your PC
+games/*
+!games/.gitkeep
+den_data.json
+den_data.bad.json
+den_data.tmp
+
+# VICE is downloaded by the build workflow (about 100 MB)
+VICE/
+
+# Build output
+C64Den.exe
+build/
+dist/
+*.spec
+__pycache__/

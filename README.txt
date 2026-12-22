@@ -1,0 +1,23 @@
+C64 DEN
+by Brian Yonek
+
+SETUP
+Keep this whole folder together: C64Den.exe, the VICE folder, and the assets folder.
+No Python or other installs needed. VICE (the emulator) is included.
+
+PLAY
+1. Double-click C64Den.exe
+2. Click GAMES FOLDER, drop in your game files, then click REFRESH
+3. Pick a game and click RUN. The game plays inside the Den window.
+4. POP OUT moves the game onto a retro TV window you can drag to another
+   screen or a real TV. Double-click the TV frame for full screen.
+   POP IN (or closing the TV) brings it back.
+5. BACK closes the game and returns to the list.
+
+In the game: click the screen once so the keys go to it. F12 opens VICE's menu
+(joystick, disk swap, save states and so on).
+
+Type in the WHERE I LEFT OFF box to keep notes. They save on their own.
+Notes are not a game save. They're your map and your reminders.
+
+VICE is free software under the GPL. Its license is in the VICE folder (COPYING).
