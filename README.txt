@@ -14,7 +14,8 @@ PLAY
    move it (even to another screen or a real TV). Roll the mouse wheel over
    the TV frame, or drag its bottom-right corner, to resize it. Double-click
    the frame for full screen. Right-click the frame for a menu (pop in,
-   full screen, bigger, smaller, keep on top). POP IN brings it back.
+   full screen, bigger, smaller, keep on top). Click the TV's red POWER
+   button (or press POP IN) to turn it off and bring the game back.
 5. BACK closes the game and returns to the list.
 
 FIND GAMES

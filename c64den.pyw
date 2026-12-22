@@ -40,6 +40,7 @@ TV_CROP = (80, 85, 1075, 780)
 TV_BODY = (88, 94, 1064, 770)
 TV_RADIUS = 42
 TV_KEY = "#010101"
+TV_POWER = (896, 498, 940, 522)  # the red POWER button in the photo (clicking it turns the TV off)
 TV_CW, TV_CH = TV_CROP[2] - TV_CROP[0], TV_CROP[3] - TV_CROP[1]
 
 
@@ -623,7 +624,7 @@ class Den:
         tv = self.tv = tk.Toplevel(self.root)
         tv.title("C64 Den TV")
         tv.configure(bg=TV_KEY)
-        self.tv_full, self.tv_restore, self.tv_drag = False, None, None
+        self.tv_full, self.tv_restore, self.tv_drag, self.tv_map = False, None, None, None
         self.tv_canvas = tk.Canvas(tv, bg=TV_KEY, highlightthickness=0)
         self.tv_canvas.pack(fill="both", expand=True)
         self.tv_stage = tk.Frame(self.tv_canvas, bg="black")
@@ -646,7 +647,7 @@ class Den:
         tv.bind("<FocusIn>", lambda e: self.focus_vice() if e.widget is tv else None)
         tv.protocol("WM_DELETE_WINDOW", self.pop_in)
         self.stage_note["text"] = ("PLAYING ON THE TV.\n\nDRAG THE TV TO MOVE IT.\nMOUSE WHEEL OR THE CORNER\n"
-                                   "RESIZES IT. RIGHT-CLICK FOR MORE.\n\nCLICK POP IN TO BRING IT BACK.")
+                                   "RESIZES IT. RIGHT-CLICK FOR MORE.\n\nCLICK THE TV'S RED POWER BUTTON,\nOR POP IN, TO BRING IT BACK.")
         self.stage_note.place(relx=0.5, rely=0.5, anchor="center")
         self.buttons["POP OUT"]["text"] = "POP IN"
         self.target = self.tv_stage
@@ -698,6 +699,7 @@ class Den:
                 self.tv_photo = ImageTk.PhotoImage(art)
                 self.tv_canvas.create_image(px, py, image=self.tv_photo, anchor="nw", tags="art")
             gx, gy, gw, gh = ox + gl * tw, oy + gt * th, (gr - gl) * tw, (gb - gt) * th
+            self.tv_map = (ox, oy, tw / 1152, th / 864)
         else:  # floating: only the TV itself, rounded, with see-through corners
             if self.tv_cut:
                 art, mask = self.tv_cut
@@ -709,6 +711,7 @@ class Den:
             cx, cy = TV_CROP[0] / 1152, TV_CROP[1] / 864
             sx, sy = (1152 / TV_CW) * w, (864 / TV_CH) * h
             gx, gy, gw, gh = (gl - cx) * sx, (gt - cy) * sy, (gr - gl) * sx, (gb - gt) * sy
+            self.tv_map = (-TV_CROP[0] * w / TV_CW, -TV_CROP[1] * h / TV_CH, w / TV_CW, h / TV_CH)
         self.tv_canvas.create_window(int(gx), int(gy), anchor="nw", width=int(gw), height=int(gh),
                                      window=self.tv_stage, tags="glass")
 
@@ -735,7 +738,18 @@ class Den:
         w, h = self.tv_canvas.winfo_width(), self.tv_canvas.winfo_height()
         return not self.tv_full and event.x > w - 50 and event.y > h - 50
 
+    def on_power(self, event):
+        """Is the mouse on the red POWER button?"""
+        if not self.tv_map:
+            return False
+        ax, ay, sx, sy = self.tv_map
+        x0, y0, x1, y1 = TV_POWER
+        return ax + x0 * sx <= event.x <= ax + x1 * sx and ay + y0 * sy <= event.y <= ay + y1 * sy
+
     def tv_press(self, event):
+        if self.on_power(event):  # power off: the TV closes and the game goes back into the Den
+            self.pop_in()
+            return
         self.tv_drag = ("size" if self.in_grip(event) else "move",
                         event.x_root, event.y_root, self.tv.winfo_x(), self.tv.winfo_y(), self.tv.winfo_width())
 
@@ -749,7 +763,8 @@ class Den:
             self.tv_set_width(w0 + (event.x_root - x0))
 
     def tv_hover(self, event):
-        self.tv_canvas.config(cursor="size_nw_se" if self.in_grip(event) else "fleur")
+        self.tv_canvas.config(cursor="hand2" if self.on_power(event)
+                              else "size_nw_se" if self.in_grip(event) else "fleur")
 
     def tv_geo(self, w, h, pos=""):
         """Set the TV window's size (and position) exactly, allowing for Tk's leftover frame."""

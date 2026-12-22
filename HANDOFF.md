@@ -30,7 +30,7 @@ What it does now:
 - Picks up `.d64 .d71 .d81 .g64 .t64 .tap .prg .crt` in `games/`, including subfolders
 - RUN, double-click or Enter starts `x64sc -autostart <file>` and shows the C64 screen inside the Den window, with the notes box beside it
 - BACK (or quitting VICE) closes the game and returns to the list
-- POP OUT lifts the game into a free-floating retro TV: no title bar or border, rounded corners, the desktop shows around it. Drag the TV to move it, mouse wheel or the bottom-right corner to resize (shape stays fixed), double-click the frame for full screen on whichever monitor it's on, right-click the frame for a menu. POP IN puts it back
+- POP OUT lifts the game into a free-floating retro TV: no title bar or border, rounded corners, the desktop shows around it. Drag the TV to move it, mouse wheel or the bottom-right corner to resize (shape stays fixed), double-click the frame for full screen on whichever monitor it's on, right-click the frame for a menu. Clicking the TV's red POWER button (or POP IN) turns it off and puts the game back in the Den; the game keeps running
 - Finds `VICE/x64sc.exe` by itself. FIND VICE is only a fallback for a different copy of VICE
 - If VICE's window can't be captured within about 20 seconds, VICE just opens in its own window and the status line says so
 - FIND GAMES opens a search of archive.org's C64 software (no account or key). Results are 10 a page, most popular first. Click a game to check it, up to 3 at a time, then DOWNLOAD. Files download one at a time with a progress bar. Each game lands in its own folder under `games/`, and the list refreshes by itself
