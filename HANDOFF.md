@@ -33,8 +33,18 @@ What it does now:
 - POP OUT moves the game into a separate window framed like a retro TV. It can be resized, dragged to another screen, and double-click on the frame goes full screen. POP IN or closing that window puts it back
 - Finds `VICE/x64sc.exe` by itself. FIND VICE is only a fallback for a different copy of VICE
 - If VICE's window can't be captured within about 20 seconds, VICE just opens in its own window and the status line says so
+- FIND GAMES opens a search of archive.org's C64 software (no account or key). Results are 10 a page, most popular first. Click a game to check it, up to 3 at a time, then DOWNLOAD. Files download one at a time with a progress bar. Each game lands in its own folder under `games/`, and the list refreshes by itself
+- Downloads are remembered in `den_data.json` (`downloads`). MY DOWNLOADS lists them, flags ones whose files are gone, and lets me check them to download again
 - Tracks last played date and a "where I left off" note per game
 - Stores everything in `den_data.json` next to the exe. A damaged file gets renamed to `den_data.bad.json` instead of being silently lost
+
+## How FIND GAMES works (so it doesn't surprise me later)
+
+- Search is archive.org's public advancedsearch API, limited to `mediatype:software` in `collection:softwarelibrary_c64`. Each item there is one game.
+- It reads the item's file list and downloads only game image types (`.d64 .d71 .d81 .g64 .t64 .tap .prg .crt`) of 25 MB or less. Items that only hold a zip are not handled yet and say "NO GAME FILE".
+- Sizes are checked after download. A wrong-size file is thrown away.
+- The limits (3 checked, 10 per page, 25 MB, one file at a time) are constants near the top of `c64den.pyw`.
+- The archive's C64 library is huge and unfiltered. It includes commercial games and some adult titles. The app can't tell what's free, so the "only games I own or released free" rule is on me. The window says so at the top.
 
 ## How embedding works (so it doesn't surprise me later)
 
@@ -59,7 +69,9 @@ Copy `dist\C64Den.exe` next to `VICE\` and `assets\`. Close the running app firs
 
 Done on this Windows PC (Python 3.13): the exe starts with no console and creates `games/` and `den_data.json` beside itself. The app code was driven in an isolated copy with a made-up one-line test program: RUN embedded VICE, POP OUT put it in the TV and the program ran, POP IN and BACK both worked and left no VICE process behind. The earlier Linux test (stand-in script, empty sample files, search, notes surviving a search change) also passed.
 
-**Not tested yet:** a real game, sound, joystick or keyboard play for any length of time, a multi-disk game, reopening the app and finding notes still there, and the installed exe's buttons clicked by hand.
+Also tested: FIND GAMES against the live archive.org (searches, the 3-game cap, a real download that was tracked and appeared in the list), and the downloaded River Raid disk played inside the Den with its title screen showing.
+
+**Not tested yet:** long play sessions, sound, joystick or keyboard play for any length of time, a multi-disk game, reopening the app and finding notes still there, and the installed exe's buttons clicked by hand.
 
 ## Decisions
 
@@ -70,17 +82,19 @@ Done on this Windows PC (Python 3.13): the exe starts with no console and create
 
 ## Known rough edges
 
-- Multi-disk games show each disk separately. Swapping disks means F12 in VICE
+- Multi-disk games show each disk separately (they do share one folder now). Swapping disks means F12 in VICE
 - Two games with the same filename in different folders look identical in the list
 - Renaming a game file orphans its notes
 - Notes save when I switch games, search, run, go BACK or close. A crash while typing loses the latest text
 - REFRESH goes back to the top of the list
+- Downloaded games show their archive file name in the list (like `RIVER_RAID_1984_ACTIVISION`), not a tidy title
+- Zip-only archive items aren't downloadable yet
 - The TV window doesn't remember its position or full-screen choice between runs
 - Keys go to the TV window only after clicking its screen. Esc to leave full screen works only if focus isn't on VICE, so double-click the frame instead
 
 ## Next steps
 
-1. Drop one real game in `games/` and play it. Fix whatever breaks (sound, keys, focus)
+1. Play a game for a while. Fix whatever breaks (sound, keys, focus)
 2. Then pick from these ideas if I feel like it:
    - Desktop shortcut and icon
    - Favorites

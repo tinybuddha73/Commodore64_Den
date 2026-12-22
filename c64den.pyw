@@ -3,9 +3,14 @@ Author: Brian Yonek
 """
 import json
 import os
+import queue
+import re
 import subprocess
 import sys
+import threading
 import tkinter as tk
+import urllib.parse
+import urllib.request
 from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox
@@ -85,6 +90,276 @@ def load_data():
         return {"vice": "", "games": {}}
 
 
+# ---- archive.org finder: small, polite, sequential. No account or key needed.
+UA = "C64Den/2.0"
+SEARCH_URL = "https://archive.org/advancedsearch.php"
+PAGE = 10                    # results per page
+MAX_PICK = 3                 # games checked per download
+MAX_FILE = 25 * 1024 * 1024  # skip any single file bigger than this
+
+
+def http_open(url):
+    return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=30)
+
+
+def ia_search(words, page):
+    """Return (total, [(identifier, title)]) for C64 software on archive.org, most popular first."""
+    terms = [t for t in (re.sub(r"[^A-Za-z0-9]", "", w) for w in words.split()) if t]
+    q = "mediatype:software AND collection:softwarelibrary_c64"
+    if terms:
+        q += " AND title:(" + " AND ".join(terms) + ")"
+    params = urllib.parse.urlencode([("q", q), ("fl[]", "identifier"), ("fl[]", "title"),
+                                     ("rows", PAGE), ("page", page),
+                                     ("sort[]", "downloads desc"), ("output", "json")])
+    with http_open(SEARCH_URL + "?" + params) as resp:
+        found = json.load(resp)["response"]
+    rows = []
+    for doc in found["docs"]:
+        title = doc.get("title", doc["identifier"])
+        rows.append((doc["identifier"], title[0] if isinstance(title, list) else title))
+    return found["numFound"], rows
+
+
+def ia_files(identifier):
+    """Game files (disk, tape, cartridge images) inside one archive.org item: [(name, size)]."""
+    with http_open("https://archive.org/metadata/" + urllib.parse.quote(identifier)) as resp:
+        files = json.load(resp).get("files", [])
+    out = []
+    for f in files:
+        name, size = f.get("name", ""), int(f.get("size") or 0)
+        if "/" not in name and Path(name).suffix.lower() in TYPES and 0 < size <= MAX_FILE:
+            out.append((name, size))
+    return out
+
+
+def safe_name(text):
+    return re.sub(r"[^\w.\-()\[\]+,& ]", "_", text).strip(" .")[:90] or "game"
+
+
+class Finder:
+    """FIND GAMES window: search archive.org, check up to 3 games, download them."""
+
+    def __init__(self, app):
+        self.app, self.root = app, app.root
+        self.rows, self.picked = [], {}   # rows on screen; checked games {identifier: title}
+        self.page, self.total, self.mode, self.busy = 1, 0, "search", False
+        self.events = queue.Queue()
+        win = self.win = tk.Toplevel(self.root)
+        win.title("C64 Den: Find Games")
+        win.geometry("820x600")
+        win.configure(bg=LIGHT, padx=14, pady=14)
+        scr = tk.Frame(win, bg=BLUE, padx=12, pady=8)
+        scr.pack(fill="both", expand=True)
+        app.label(scr, "**** FIND GAMES ****").pack()
+        app.label(scr, "FROM ARCHIVE.ORG. ONLY GET GAMES YOU OWN").pack()
+        app.label(scr, "OR THAT WERE RELEASED FREE.").pack()
+        top = tk.Frame(scr, bg=BLUE)
+        top.pack(fill="x", pady=6)
+        app.label(top, "SEARCH:").pack(side="left")
+        self.query = app.entry(top)
+        self.query.pack(side="left", fill="x", expand=True, padx=6)
+        self.query.bind("<Return>", lambda _: self.search(1))
+        self.btn_search = self.button(top, "SEARCH", lambda: self.search(1))
+        self.btn_mine = self.button(top, "MY DOWNLOADS", self.show_mine, pad=(8, 0))
+        self.count = app.label(scr, "")
+        self.count.pack(anchor="w")
+        self.list = tk.Listbox(scr, font=FONT, bg=BLUE, fg=LIGHT, relief="solid", activestyle="none",
+                               selectbackground=BLUE, selectforeground=LIGHT, exportselection=False)
+        self.list.pack(fill="both", expand=True)
+        self.list.bind("<Button-1>", self.click)
+        self.list.bind("<space>", lambda _: self.toggle(self.list.index("active")))
+        self.bar = tk.Canvas(scr, height=18, bg=BLUE, highlightthickness=1, highlightbackground=LIGHT)
+        self.bar.pack(fill="x", pady=(6, 0))
+        self.status = app.label(scr, "TYPE A NAME AND PRESS SEARCH, OR JUST PRESS SEARCH FOR THE MOST POPULAR.")
+        self.status.pack(anchor="w")
+        foot = tk.Frame(scr, bg=BLUE)
+        foot.pack(fill="x", pady=(6, 0))
+        self.btn_prev = self.button(foot, "PREV", lambda: self.search(self.page - 1), pad=(0, 8))
+        self.btn_next = self.button(foot, "NEXT", lambda: self.search(self.page + 1), pad=(0, 8))
+        self.btn_get = self.button(foot, "DOWNLOAD", self.download, pad=(0, 8))
+        self.button(foot, "CLOSE", self.close, pad=(0, 0))
+        win.protocol("WM_DELETE_WINDOW", self.close)
+        self.update_buttons()
+        self.search(1)
+
+    def button(self, parent, text, cmd, pad=(8, 0)):
+        b = tk.Button(parent, text=text, command=cmd, font=FONT, bg=LIGHT, fg=BLUE,
+                      relief="flat", padx=10, disabledforeground=BLUE)
+        b.pack(side="left", padx=pad)
+        return b
+
+    def close(self):
+        self.app.finder = None
+        self.win.destroy()
+
+    def have(self, ident):
+        rec = self.app.data.get("downloads", {}).get(ident)
+        if not rec:
+            return ""
+        ok = all((GAMES / f).is_file() for f in rec["files"])
+        return "  <DOWNLOADED>" if ok else "  <DOWNLOADED, FILES GONE>"
+
+    def draw(self):
+        self.list.delete(0, "end")
+        for ident, title in self.rows:
+            self.list.insert("end", ("[X] " if ident in self.picked else "[ ] ") + title + self.have(ident))
+        self.count["text"] = f"CHECKED: {len(self.picked)} OF {MAX_PICK}"
+        self.update_buttons()
+
+    def update_buttons(self):
+        pages = max(1, -(-self.total // PAGE))
+        search = self.mode == "search"
+        idle = not self.busy
+        state = lambda ok: "normal" if ok else "disabled"
+        self.btn_search["state"] = state(idle)
+        self.btn_mine["state"] = state(idle)
+        self.btn_prev["state"] = state(idle and search and self.page > 1)
+        self.btn_next["state"] = state(idle and search and self.page < pages)
+        self.btn_get["state"] = state(idle and bool(self.picked))
+        self.btn_get["text"] = f"DOWNLOAD {len(self.picked)}" if self.picked else "DOWNLOAD"
+
+    def click(self, event):
+        self.toggle(self.list.nearest(event.y))
+        return "break"
+
+    def toggle(self, i):
+        if self.busy or not 0 <= i < len(self.rows):
+            return
+        ident, title = self.rows[i]
+        if ident in self.picked:
+            del self.picked[ident]
+        elif len(self.picked) >= MAX_PICK:
+            self.status["text"] = f"ONLY {MAX_PICK} AT A TIME. UNCHECK ONE OR PRESS DOWNLOAD."
+            return
+        else:
+            self.picked[ident] = title
+        top = self.list.yview()[0]
+        self.draw()
+        self.list.yview_moveto(top)
+
+    def show_mine(self):
+        mine = self.app.data.get("downloads", {})
+        self.mode = "mine"
+        self.rows = sorted(((i, r["title"]) for i, r in mine.items()), key=lambda r: r[1].lower())
+        self.total = len(self.rows)
+        self.status["text"] = (f"{len(self.rows)} GAMES DOWNLOADED BEFORE. CHECK ANY TO GET THEM AGAIN."
+                               if self.rows else "NOTHING DOWNLOADED YET.")
+        self.draw()
+
+    # ---- network work runs on a thread; it only talks to the screen through self.events
+    def run_thread(self, job):
+        self.busy = True
+        self.update_buttons()
+        threading.Thread(target=job, daemon=True).start()
+        self.root.after(100, self.poll)
+
+    def poll(self):
+        try:
+            while True:
+                kind, *args = self.events.get_nowait()
+                getattr(self, "on_" + kind)(*args)
+        except queue.Empty:
+            pass
+        if self.busy and self.win.winfo_exists():
+            self.root.after(100, self.poll)
+
+    def search(self, page):
+        if self.busy:
+            return
+        self.mode, words = "search", self.query.get()
+        self.status["text"] = "SEARCHING ARCHIVE.ORG..."
+        self.set_bar(0)
+
+        def job():
+            try:
+                total, rows = ia_search(words, page)
+                self.events.put(("results", page, total, rows))
+            except Exception as err:
+                self.events.put(("fail", "CAN'T REACH ARCHIVE.ORG: " + str(err)[:60]))
+        self.run_thread(job)
+
+    def on_results(self, page, total, rows):
+        self.busy, self.page, self.total, self.rows = False, page, total, rows
+        pages = max(1, -(-total // PAGE))
+        self.status["text"] = (f"{total} GAMES FOUND. PAGE {page} OF {pages}. CLICK A GAME TO CHECK IT."
+                               if rows else "NOTHING FOUND. TRY A SHORTER NAME.")
+        self.draw()
+
+    def on_fail(self, text):
+        self.busy = False
+        self.status["text"] = text
+        self.draw()
+
+    def download(self):
+        if self.busy or not self.picked:
+            return
+        picks = list(self.picked.items())
+
+        def job():
+            results = []
+            try:
+                for n, (ident, title) in enumerate(picks, 1):
+                    self.events.put(("status", f"GAME {n} OF {len(picks)}: LOOKING UP {title.upper()[:40]}"))
+                    files = ia_files(ident)
+                    if not files:
+                        self.events.put(("status", f"NO GAME FILE IN {title.upper()[:40]}. SKIPPING."))
+                        continue
+                    folder = GAMES / safe_name(ident)
+                    folder.mkdir(parents=True, exist_ok=True)
+                    got = []
+                    for k, (name, size) in enumerate(files, 1):
+                        dest = folder / safe_name(name)
+                        self.events.put(("status", f"GAME {n} OF {len(picks)}: FILE {k} OF {len(files)}: {name[:40]}"))
+                        self.fetch(f"https://archive.org/download/{urllib.parse.quote(ident)}/{urllib.parse.quote(name)}",
+                                   dest, size)
+                        got.append(dest.relative_to(GAMES).as_posix())
+                    results.append((ident, title, got))
+                self.events.put(("done", results))
+            except Exception as err:
+                self.events.put(("fail", "DOWNLOAD STOPPED: " + str(err)[:60]))
+        self.run_thread(job)
+
+    def fetch(self, url, dest, size):
+        part = dest.with_suffix(dest.suffix + ".part")
+        done = 0
+        with http_open(url) as resp, open(part, "wb") as out:
+            while True:
+                chunk = resp.read(64 * 1024)
+                if not chunk:
+                    break
+                out.write(chunk)
+                done += len(chunk)
+                self.events.put(("bar", done / size))
+        if part.stat().st_size != size:
+            part.unlink()
+            raise OSError("FILE CAME DOWN THE WRONG SIZE")
+        part.replace(dest)
+
+    def set_bar(self, fraction):
+        self.bar.delete("all")
+        self.bar.create_rectangle(0, 0, int(self.bar.winfo_width() * min(fraction, 1)), 18, fill=LIGHT, width=0)
+
+    def on_bar(self, fraction):
+        self.set_bar(fraction)
+
+    def on_status(self, text):
+        self.status["text"] = text
+
+    def on_done(self, results):
+        self.busy = False
+        stamp = datetime.now().strftime("%b %d %Y").upper()
+        for ident, title, files in results:
+            self.app.data.setdefault("downloads", {})[ident] = {"title": title, "files": files, "date": stamp}
+        self.app.save()
+        self.app.scan()
+        self.picked.clear()
+        self.set_bar(1)
+        count = sum(len(f) for _, _, f in results)
+        self.status["text"] = (f"GOT {len(results)} GAMES, {count} FILES. THEY'RE IN YOUR LIST NOW."
+                               if results else "NOTHING DOWNLOADED.")
+        self.draw()
+
+
 class Den:
     def __init__(self, root):
         self.root, self.data = root, load_data()
@@ -92,9 +367,10 @@ class Den:
         self.proc, self.hwnd, self.tries, self.old_size = None, None, 0, None
         self.tv = self.tv_canvas = self.tv_stage = self.tv_photo = self.tv_art = None
         self.target = None  # the frame VICE currently lives in
+        self.finder = None
         GAMES.mkdir(exist_ok=True)
         root.title("C64 Den")
-        root.geometry("860x560")
+        root.geometry("1000x560")
         root.configure(bg=LIGHT, padx=18, pady=18)
         screen = tk.Frame(root, bg=BLUE, padx=14, pady=10)
         screen.pack(fill="both", expand=True)
@@ -114,7 +390,8 @@ class Den:
         buttons.pack(side="bottom", fill="x", pady=(8, 0))
         self.buttons = {}
         for text, cmd in (("RUN", self.run), ("BACK", self.leave_play),
-                          ("POP OUT", self.toggle_tv), ("GAMES FOLDER", self.open_folder),
+                          ("POP OUT", self.toggle_tv), ("FIND GAMES", self.open_finder),
+                          ("GAMES FOLDER", self.open_folder),
                           ("REFRESH", self.scan), ("FIND VICE", self.pick_vice)):
             self.buttons[text] = tk.Button(buttons, text=text, command=cmd, font=FONT, bg=LIGHT,
                                            fg=BLUE, relief="flat", padx=10)
@@ -373,6 +650,12 @@ class Den:
     def focus_vice(self):
         if self.hwnd:
             U.SetFocus(self.hwnd)
+
+    def open_finder(self):
+        if self.finder and self.finder.win.winfo_exists():
+            self.finder.win.lift()
+        else:
+            self.finder = Finder(self)
 
     def open_folder(self):
         if hasattr(os, "startfile"):

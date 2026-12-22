@@ -14,3 +14,8 @@ build/
 dist/
 *.spec
 __pycache__/
+
+# Unzipped or downloaded release copies
+C64Den (*)/
+C64Den (*).zip
+*.zip
