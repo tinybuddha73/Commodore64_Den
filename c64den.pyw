@@ -616,13 +616,37 @@ class Den:
         ox, oy = (w - tw) // 2, (h - th) // 2
         self.tv_canvas.delete("art")
         if self.tv_art:
-            self.tv_photo = ImageTk.PhotoImage(self.tv_art.resize((tw, th), Image.BILINEAR))
-            self.tv_canvas.create_image(ox, oy, image=self.tv_photo, anchor="nw", tags="art")
+            art = self.tv_art.resize((tw, th), Image.BILINEAR).convert("RGB")
+            if tw < w or th < h:
+                art = self.extend_backdrop(art, w, h, ox, oy)
+                self.tv_photo = ImageTk.PhotoImage(art)
+                self.tv_canvas.create_image(0, 0, image=self.tv_photo, anchor="nw", tags="art")
+            else:
+                self.tv_photo = ImageTk.PhotoImage(art)
+                self.tv_canvas.create_image(ox, oy, image=self.tv_photo, anchor="nw", tags="art")
         left, top, right, bottom = TV_GLASS
         self.tv_canvas.delete("glass")
         self.tv_canvas.create_window(ox + int(left * tw), oy + int(top * th), anchor="nw",
                                      width=int((right - left) * tw), height=int((bottom - top) * th),
                                      window=self.tv_stage, tags="glass")
+
+    @staticmethod
+    def extend_backdrop(art, w, h, ox, oy):
+        """Put the TV picture in a w x h image, growing its dark backdrop outward (no black bars)."""
+        tw, th = art.size
+        wide = Image.new("RGB", (w, th))
+        wide.paste(art, (ox, 0))
+        if ox > 0:  # stretch the picture's left and right edge columns sideways
+            wide.paste(art.crop((3, 0, 4, th)).resize((ox, th)), (0, 0))
+        if w - ox - tw > 0:
+            wide.paste(art.crop((tw - 4, 0, tw - 3, th)).resize((w - ox - tw, th)), (ox + tw, 0))
+        full = Image.new("RGB", (w, h))
+        full.paste(wide, (0, oy))
+        if oy > 0:  # and the top and bottom edge rows upward and downward
+            full.paste(wide.crop((0, 3, w, 4)).resize((w, oy)), (0, 0))
+        if h - oy - th > 0:
+            full.paste(wide.crop((0, th - 4, w, th - 3)).resize((w, h - oy - th)), (0, oy + th))
+        return full
 
     def tv_fullscreen(self):
         if self.tv:
