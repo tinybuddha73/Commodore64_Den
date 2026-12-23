@@ -32,6 +32,7 @@ Type in the WHERE I LEFT OFF box to keep notes. They save on their own.
 Notes are not a game save. They're your map and your reminders.
 
 VICE is free software under the GPL. Its license is in the VICE folder (COPYING).
+Its source code (version 3.10) is at https://github.com/VICE-Team/svn-mirror/releases/tag/3.10.0
 
 HOLIDAY LIGHTS AND OLD-TV FEELING
 The TV wears twinkling lights on holidays (hearts in early February,

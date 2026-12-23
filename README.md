@@ -123,6 +123,6 @@ The whole app is one Python file, `c64den.pyw`, plus the TV picture in `assets/`
 C64 Den's own code is released under the [MIT License](LICENSE). VICE and the games you play are not covered by it.
 
 - The TV picture (`assets/tv.jpg`) was created by Brian Yonek using Google Gemini.
-- Emulation by [VICE](https://vice-emu.sourceforge.io/), the Versatile Commodore Emulator, which is free software under the GNU GPL. The release zip bundles an unmodified VICE build along with its license (`VICE/COPYING`).
+- Emulation by [VICE](https://vice-emu.sourceforge.io/), the Versatile Commodore Emulator, which is free software under the GNU GPL. The release zip bundles an unmodified VICE build along with its license (`VICE/COPYING`). The VICE source code for that exact version (3.10) is at [github.com/VICE-Team/svn-mirror](https://github.com/VICE-Team/svn-mirror/releases/tag/3.10.0), and the build comes from the same project's official release.
 - [Pillow](https://python-pillow.org/) draws and scales the TV picture.
 - Games found through FIND GAMES belong to their respective authors and publishers.
