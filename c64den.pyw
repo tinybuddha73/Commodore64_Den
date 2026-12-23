@@ -223,7 +223,8 @@ game again if you deleted its files.
 
 The search hides titles with adult words in them. It goes by the
 title only, so it's a blunt filter: it can miss some, and it may
-hide an odd harmless one.
+hide an odd harmless one. If you're an adult and want them, untick
+HIDE ADULT TITLES in OPTIONS.
 
 Only download games you own a license for, or that were released
 for free. Many titles in the archive are still under copyright.
@@ -298,6 +299,9 @@ interrupt."""),
                       sounds. Off by default so games start fast
   TV SOUNDS           the click and hum when the TV switches on
                       and off, and a quiet bit of drive noise
+  HIDE ADULT TITLES   keeps adult titles out of FIND GAMES. On by
+                      default. Untick it if you want them. They
+                      show up on your next search
   TV LIGHTS           holidays only, always on, or off
   LIGHT STYLE         by the date, or pick bulbs, hearts,
                       shamrocks, eggs, stars or pumpkins
@@ -474,13 +478,14 @@ ADULT_WORDS = ("sex", "sexy", "porn", "porno", "erotic", "erotica", "nude", "nud
 ADULT_FILTER = " AND NOT (title:(" + " OR ".join(ADULT_WORDS) + ') OR title:"strip poker")'
 
 
-def ia_search(words, page):
+def ia_search(words, page, hide_adult=True):
     """Return (total, [(identifier, title)]) for C64 software on archive.org, most popular first."""
     terms = [t for t in (re.sub(r"[^A-Za-z0-9]", "", w) for w in words.split()) if t]
     q = "mediatype:software AND collection:softwarelibrary_c64"
     if terms:
         q += " AND title:(" + " AND ".join(terms) + ")"
-    q += ADULT_FILTER
+    if hide_adult:
+        q += ADULT_FILTER
     params = urllib.parse.urlencode([("q", q), ("fl[]", "identifier"), ("fl[]", "title"),
                                      ("rows", PAGE), ("page", page),
                                      ("sort[]", "downloads desc"), ("output", "json")])
@@ -641,12 +646,13 @@ class Finder:
         if self.busy:
             return
         self.mode, words = "search", self.query.get()
+        hide_adult = self.app.opts["hide_adult"].get()
         self.status["text"] = "SEARCHING ARCHIVE.ORG..."
         self.set_bar(0)
 
         def job():
             try:
-                total, rows = ia_search(words, page)
+                total, rows = ia_search(words, page, hide_adult)
                 self.events.put(("results", page, total, rows))
             except Exception as err:
                 self.events.put(("fail", "CAN'T REACH ARCHIVE.ORG: " + str(err)[:60]))
@@ -1004,7 +1010,7 @@ class Den:
         self.tv_shade = self.anim_job = None
         self.tv_off = False
         saved = self.data.setdefault("options", {})
-        self.opts = {name: tk.BooleanVar(value=saved.get(name, name != "real_load")) for name in ("crt", "real_load", "sounds")}
+        self.opts = {name: tk.BooleanVar(value=saved.get(name, name != "real_load")) for name in ("crt", "real_load", "sounds", "hide_adult")}
         GAMES.mkdir(exist_ok=True)
         first_time = not PROGRAMS.exists()
         PROGRAMS.mkdir(exist_ok=True)
@@ -1081,6 +1087,8 @@ class Den:
         menu.add_checkbutton(label="REAL DISK SPEED (SLOW, WITH STRIPES)", variable=self.opts["real_load"],
                              command=self.options_changed)
         menu.add_checkbutton(label="TV SOUNDS", variable=self.opts["sounds"], command=self.options_changed)
+        menu.add_checkbutton(label="HIDE ADULT TITLES IN FIND GAMES", variable=self.opts["hide_adult"],
+                             command=self.options_changed)
         menu.add_separator()
         lights = tk.Menu(menu, tearoff=0, font=FONT, bg=LIGHT, fg=BLUE, activebackground=BLUE, activeforeground=LIGHT)
         for label, value in (("ONLY ON HOLIDAYS", "auto"), ("ALWAYS ON (ANY DAY OF THE YEAR)", "on"), ("OFF", "off")):
