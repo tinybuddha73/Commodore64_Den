@@ -45,7 +45,7 @@ Click **FIND GAMES**, type a name, and press **SEARCH** (or just press it to see
 
 ### The TV
 
-The TV opens by itself whenever you run a game or click **PROGRAM**.
+The TV opens by itself whenever you run a game or click **PROGRAM**. It warms up like a real set, then the C64 starts up on screen (`LOAD"*",8,1`, `RUN`) before your game appears.
 
 | Do this | To get this |
 | --- | --- |

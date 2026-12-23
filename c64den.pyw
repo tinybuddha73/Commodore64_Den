@@ -1175,6 +1175,10 @@ class Den:
         embed_window(self.hwnd, self.tv_stage.winfo_id())
         self.tv_off = False
         self.layout_tv()
+        tv.update()
+        self.fit()
+        self.root.after(300, self.fit)  # VICE takes a moment to settle after it moves house: size it again
+        self.root.after(1000, self.fit)
         self.focus_vice()
         if self.tv_lights.get():
             self.twinkle()
@@ -1452,6 +1456,73 @@ class Den:
             self.anim_job = self.root.after(delay, lambda: step(i + 1))
         step(0)
 
+    def chargen(self):
+        """The C64's own character shapes (VICE ships them): 256 characters of 8 bytes each, or None."""
+        if not hasattr(self, "_chargen"):
+            self._chargen = None
+            vice = Path(self.data.get("vice", ""))
+            for folder in (vice.parent, vice.parent.parent):
+                rom = folder / "C64" / "chargen-901225-01.bin"
+                if rom.is_file():
+                    self._chargen = rom.read_bytes()[:2048]
+                    break
+        return self._chargen
+
+    def c64_screen(self, lines, w, h, cursor=True):
+        """A picture of the C64's blue READY. screen (40x25 characters, light blue border) sized w x h."""
+        rom = self.chargen()
+        back, front = (53, 40, 121), (108, 94, 181)  # the C64's blue and light blue
+        img = Image.new("RGB", (384, 272), front)
+        img.paste(back, (32, 36, 352, 236))
+        pix = img.load()
+        rows = [ln.upper()[:40] for ln in lines][:25]
+        if cursor:
+            rows[-1:] = [(rows[-1] if rows else "") + "\x7f"]
+        for r, text in enumerate(rows):
+            for c, ch in enumerate(text):
+                if ch == " ":
+                    continue
+                if ch == "\x7f":  # the cursor is a solid block
+                    glyph = b"\xff" * 8
+                else:
+                    o = ord(ch)
+                    glyph = rom[(o - 64 if 64 <= o <= 90 else o if 32 <= o <= 63 else 32) * 8:][:8] if rom else None
+                if glyph is None:
+                    continue
+                for y in range(8):
+                    for x in range(8):
+                        if glyph[y] & (0x80 >> x):
+                            pix[32 + c * 8 + x, 36 + r * 8 + y] = front
+        img = img.resize((max(w, 2), max(h, 2)), Image.NEAREST).convert("RGBA")
+        lines_layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+        draw = ImageDraw.Draw(lines_layer)
+        for y in range(0, img.size[1], 3):  # scanlines, like the real picture
+            draw.line((0, y, img.size[0], y), fill=(0, 0, 0, 60))
+        return Image.alpha_composite(img, lines_layer).convert("RGB")
+
+    def boot_frames(self, w, h, game):
+        """What a C64 shows as it starts: the banner, and for a game the LOAD and RUN of the old days."""
+        if not self.chargen():
+            return []
+        banner = ["", "    **** COMMODORE 64 BASIC V2 ****", "", " 64K RAM SYSTEM  38911 BASIC BYTES FREE", "", "READY."]
+
+        def show(lines, cursor=True):
+            def draw():
+                self.boot_img = ImageTk.PhotoImage(self.c64_screen(lines, w, h, cursor))
+                self.tv_shade.delete("all")
+                self.tv_shade.create_image(0, 0, image=self.boot_img, anchor="nw")
+            return draw
+        frames = [(350, show([]))]
+        frames += [(650 if not game else 450, show(banner))]
+        if game:
+            typed = 'LOAD"*",8,1'
+            frames += [(55, show(banner + [typed[:k]])) for k in range(1, len(typed) + 1)]
+            frames += [(450, show(banner + [typed, "", "SEARCHING FOR *"], False)),
+                       (900, show(banner + [typed, "", "SEARCHING FOR *", "LOADING"], False)),
+                       (450, show(banner + [typed, "", "SEARCHING FOR *", "LOADING", "READY."])),
+                       (60, show(banner + [typed, "", "SEARCHING FOR *", "LOADING", "READY.", "RUN"], False))]
+        return frames
+
     def power_on(self):
         size = self.make_shade()
         if not size:
@@ -1463,6 +1534,8 @@ class Den:
         f += [(28, lambda k=k: self.bar(w, h, w * k / 5, 3)) for k in range(1, 6)]
         f += [(28, lambda k=k: self.bar(w, h, w, max(3, h * k / 6), "#e8e8ff")) for k in range(1, 7)]
         f += [(55, lambda: self.noise(w, h)) for _ in range(3)]
+        if Image and ImageDraw and ImageTk:
+            f += self.boot_frames(w, h, not self.basic)  # then the C64 starts up in front of you
         self.play_frames(f, self.end_shade)
 
     def power_off(self):
