@@ -75,6 +75,10 @@ Save your work with `SAVE"MYGAME",8`. That makes a plain file called `mygame` in
 
 Stuck? Click **CODING HELP**. It searches archive.org's collection of old C64 books and manuals (the Programmer's Reference Guide, assembly books, graphics and sound books and more). Pick one and press **READ ONLINE** to open it in your browser, or **DOWNLOAD** to keep a copy in the `books` folder and open it. The **ASK THE WEB** buttons take whatever you typed to C64-Wiki, Codebase64, a full-text search *inside* the archive's books, or a general web search, all in your normal browser. Only get books you're comfortable having; the archive hosts scans of out-of-print titles.
 
+### Help
+
+Click **HELP** in the Den for a built-in guide: getting started, finding games, playing (including VICE's handy keys), the TV, programming, coding help, options, troubleshooting and about. It also covers the "Windows protected your PC" prompt, since the app isn't signed with a paid certificate.
+
 ### Options
 
 The OPTIONS button has three switches:

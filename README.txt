@@ -58,3 +58,7 @@ ONLINE opens one in your browser; DOWNLOAD keeps a copy in the books folder
 next to this app. The ASK THE WEB buttons search C64-Wiki, Codebase64, inside
 the archive's books, or the web, in your normal browser.
 
+HELP
+Click HELP in the Den for a built-in guide with a page for each topic,
+including what to do if Windows says it protected your PC (click More
+info, then Run anyway).

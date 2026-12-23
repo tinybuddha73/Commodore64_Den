@@ -158,7 +158,7 @@ def sample_prg():
 HELP_TEXT = """PROGRAMMING THE C64, THE OLD WAY
 
 Click PROGRAM. You get the blue READY. screen.
-Click the screen once, then just type.
+Move the mouse over the TV, then just type.
 
   10 PRINT "HELLO"
   20 GOTO 10
@@ -185,6 +185,159 @@ F12 opens VICE's own menu.
 
 STUCK? Click CODING HELP for old C64 books and manuals
 (Programmer's Reference Guide and more) and web searches."""
+
+# The HELP window: (topic name, text). The programming page is HELP_TEXT above.
+HELP_TOPICS = (
+    ("GETTING STARTED", """C64 DEN IN A MINUTE
+
+The Den is your menu. Pick something in the list and click RUN
+(or double-click it). It plays on a little retro TV that opens
+beside the Den.
+
+No games yet? Click FIND GAMES. Or click GAMES FOLDER, drop in
+your own disk, tape or cartridge files (.d64 .d71 .d81 .g64
+.t64 .tap .prg .crt), then click REFRESH.
+
+Want to write your own program? Click PROGRAM.
+
+Stuck on something? Click CODING HELP for old C64 books, or
+read the other pages in this guide.
+
+Everything lives in the folder next to C64Den.exe, so you can
+move that folder or back it up and take it all with you."""),
+    ("FINDING GAMES", """FIND GAMES
+
+It searches archive.org's C64 software library. Type part of a
+name and press SEARCH, or just press SEARCH to see the most
+popular. Click a game to check it (up to 3 at a time), then
+press DOWNLOAD. It shows up in your list when it's done.
+
+MY DOWNLOADS lists everything you got before, so you can get a
+game again if you deleted its files.
+
+Only get games you own or that were released free. That's on
+you, and archive.org's own terms apply.
+
+Your own game files work too: put them in the GAMES FOLDER."""),
+    ("PLAYING", """PLAYING
+
+The TV opens by itself. Move the mouse over it and your keyboard
+goes to the game. If a game wants a joystick, plug in a USB
+gamepad before you start, or try these:
+
+  Alt+Shift+J   turns the keyboard joystick on or off
+  Alt+J         swaps joystick ports (some games want port 1)
+  F12           VICE's own menu: joystick keys, sound, disks
+
+HANDY KEYS (these are VICE's)
+  Alt+W   warp speed, great for long loads (press again to stop)
+  Alt+P   pause
+  Alt+F11 quick save   Alt+F10 quick load (like a save state)
+  Alt+F9  reset        Alt+A attach another disk (two-disk games)
+  Esc     the C64's RUN/STOP key
+
+Text adventures and some games say PRESS SPACE or PRESS RETURN
+when they're ready. Click the TV area once if keys do nothing.
+
+STOP (or the TV's red power button) closes the game."""),
+    ("THE TV", """THE TV
+
+  Drag the TV            move it, even to another screen
+  Mouse wheel on it      bigger or smaller
+  Drag the bottom right  resize
+  Double-click it        full screen (again to go back)
+  Right-click it         turn off, full screen, bigger, smaller,
+                         keep on top, light color and style
+  Red POWER button       turns it off and closes the game
+  COLOR knob             click to change the light color
+
+The TV always opens beside the Den and never on top of it. If
+there isn't room on either side the Den slides to the screen
+edge to make some.
+
+The lights come on during holidays by themselves (Christmas
+candles in December, hearts around Valentine's, and so on).
+OPTIONS > TV LIGHTS > ALWAYS ON turns them on any day, and
+OPTIONS > LIGHT STYLE picks the bulb shape."""),
+    ("PROGRAMMING", None),
+    ("CODING HELP", """CODING HELP
+
+Click CODING HELP to find old C64 books and manuals on
+archive.org, like the Programmer's Reference Guide, assembly
+books, and graphics and sound books.
+
+  FIND BOOKS     search by topic: sprite, sid, assembly, basic
+  READ ONLINE    opens the book in your browser
+  DOWNLOAD       saves it in the books folder and opens it
+  MY BOOKS       opens the books folder
+
+The ASK THE WEB buttons send whatever you typed to C64-Wiki,
+Codebase64, a search inside the archive's books, or a normal
+web search. They open in your browser.
+
+Tip: title searches miss a lot. INSIDE THE BOOKS searches the
+full text of every book, so try that for things like raster
+interrupt."""),
+    ("OPTIONS", """OPTIONS
+
+  CRT LOOK            scanlines and a little blur, like a real set
+  REAL DISK SPEED     loads the slow, noisy old way, with drive
+                      sounds. Off by default so games start fast
+  TV SOUNDS           the click and hum when the TV switches on
+                      and off, and a quiet bit of drive noise
+  TV LIGHTS           holidays only, always on, or off
+  LIGHT STYLE         by the date, or pick bulbs, hearts,
+                      shamrocks, eggs, stars or pumpkins
+  FIND VICE           point the Den at x64sc.exe if it ever can't
+                      find the emulator (it normally does)
+  OPEN THE PROGRAMS FOLDER
+
+Screen and loading choices count from the next game you run."""),
+    ("TROUBLESHOOTING", """IF SOMETHING GOES WRONG
+
+Windows says "protected your PC" when I run it
+  C64 Den isn't signed with a paid certificate. Click More info,
+  then Run anyway. You can see the source on GitHub.
+
+It says VICE can't be found
+  Keep the VICE folder next to C64Den.exe. Or use OPTIONS >
+  FIND VICE and pick x64sc.exe yourself.
+
+A game doesn't start or shows the wrong thing
+  Try another file for the same game, or a different side of the
+  disk. Some need a key press. Some are cracks that just don't
+  work. Alt+F9 resets it.
+
+Loading is too fast, or too slow
+  OPTIONS > REAL DISK SPEED changes that. Alt+W speeds up a load.
+
+No sound
+  Check the Windows volume mixer for x64sc.exe, and OPTIONS > TV
+  SOUNDS. F12 has VICE's own sound settings.
+
+The TV is too small or too big
+  Mouse wheel over it, or double-click for full screen.
+
+Where are my things?
+  Next to C64Den.exe: games, programs, books, and den_data.json
+  (your notes and settings)."""),
+    ("ABOUT", """ABOUT
+
+C64 Den is a free hobby project, MIT licensed. The retro TV
+picture was made by the author in Gemini.
+
+The Commodore 64 is played by VICE, the Versatile Commodore
+Emulator (GPL), included with this app. Its source is at
+github.com/VICE-Team/svn-mirror (release 3.10.0).
+
+Games and books come from archive.org, a library, and are not
+part of this app. Commodore 64 is a trademark of its owners;
+this project isn't connected to them.
+
+Source and downloads:
+github.com/tinybuddha73/Commodore64_Den"""),
+)
+
 
 
 def asset(name):
@@ -838,7 +991,7 @@ class Den:
         self.buttons = {}
         names = (("RUN", self.run), ("PROGRAM", lambda: self.run(basic=True)), ("STOP", self.leave_play),
                  ("FIND GAMES", self.open_finder), ("CODING HELP", self.open_library),
-                 ("GAMES FOLDER", self.open_folder), ("REFRESH", self.scan), ("FIND VICE", self.pick_vice),
+                 ("GAMES FOLDER", self.open_folder), ("REFRESH", self.scan), ("HELP", self.show_help),
                  ("OPTIONS", self.options_menu))
         for i, (text, cmd) in enumerate(names):  # three to a row; everything you do plays on the TV
             self.buttons[text] = tk.Button(buttons, text=text, command=cmd, font=FONT, bg=LIGHT,
@@ -890,7 +1043,8 @@ class Den:
         menu.add_cascade(label="TV LIGHTS", menu=lights)
         menu.add_cascade(label="LIGHT STYLE", menu=self.light_style_menu(menu))
         menu.add_separator()
-        menu.add_command(label="HOW TO PROGRAM THE C64...", command=self.show_help)
+        menu.add_command(label="HOW TO PROGRAM THE C64...", command=lambda: self.show_help("PROGRAMMING"))
+        menu.add_command(label="FIND VICE (IF THE DEN CAN'T FIND IT)...", command=self.pick_vice)
         menu.add_command(label="CODING HELP (BOOKS AND WEB SEARCH)...", command=self.open_library)
         menu.add_command(label="OPEN THE PROGRAMS FOLDER", command=self.open_programs)
         menu.add_separator()
@@ -929,16 +1083,51 @@ class Den:
         if self.tv_lights.get() and not self.lights_job:
             self.twinkle()
 
-    def show_help(self):
-        win = tk.Toplevel(self.root)
-        win.title("How to program the C64")
-        win.configure(bg=BLUE, padx=14, pady=14)
-        text = tk.Text(win, font=FONT, bg=BLUE, fg=LIGHT, relief="flat", width=62, height=30, wrap="word")
-        text.insert("1.0", HELP_TEXT)
-        text.config(state="disabled")
-        text.pack()
-        tk.Button(win, text="CLOSE", command=win.destroy, font=FONT, bg=LIGHT, fg=BLUE, relief="flat",
-                  padx=10).pack(pady=(10, 0))
+    def show_help(self, topic="GETTING STARTED"):
+        """The HELP window: topics down the left, the page on the right."""
+        if getattr(self, "help_win", None) and self.help_win.winfo_exists():
+            self.help_win.lift()
+            self.help_pick(topic)
+            return
+        win = self.help_win = tk.Toplevel(self.root)
+        win.title("C64 Den: Help")
+        win.geometry("1180x700")
+        win.configure(bg=LIGHT, padx=14, pady=14)
+        scr = tk.Frame(win, bg=BLUE, padx=12, pady=8)
+        scr.pack(fill="both", expand=True)
+        self.label(scr, "**** HELP ****").pack()
+        body = tk.Frame(scr, bg=BLUE)
+        body.pack(fill="both", expand=True, pady=6)
+        self.help_list = tk.Listbox(body, width=20, font=FONT, bg=BLUE, fg=LIGHT, relief="solid", activestyle="none",
+                                    selectbackground=LIGHT, selectforeground=BLUE, exportselection=False)
+        self.help_list.pack(side="left", fill="y")
+        for name, _ in HELP_TOPICS:
+            self.help_list.insert("end", name)
+        self.help_text = tk.Text(body, font=FONT, bg=BLUE, fg=LIGHT, relief="solid", wrap="word", padx=10, pady=6)
+        bar = tk.Scrollbar(body, command=self.help_text.yview)
+        self.help_text.config(yscrollcommand=bar.set)
+        bar.pack(side="right", fill="y")
+        self.help_text.pack(side="left", fill="both", expand=True, padx=(8, 0))
+        self.help_list.bind("<<ListboxSelect>>", lambda _: self.help_pick())
+        tk.Button(scr, text="CLOSE", command=win.destroy, font=FONT, bg=LIGHT, fg=BLUE, relief="flat",
+                  padx=10).pack(anchor="e")
+        self.help_pick(topic)
+
+    def help_pick(self, topic=None):
+        if topic is None:
+            sel = self.help_list.curselection()
+            if not sel:
+                return
+            topic = HELP_TOPICS[sel[0]][0]
+        names = [n for n, _ in HELP_TOPICS]
+        i = names.index(topic)
+        self.help_list.selection_clear(0, "end")
+        self.help_list.selection_set(i)
+        text = HELP_TOPICS[i][1] or HELP_TEXT
+        self.help_text.config(state="normal")
+        self.help_text.delete("1.0", "end")
+        self.help_text.insert("1.0", text)
+        self.help_text.config(state="disabled")
 
     def open_programs(self):
         if hasattr(os, "startfile"):
