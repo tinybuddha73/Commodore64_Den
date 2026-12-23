@@ -38,5 +38,5 @@ The TV wears twinkling lights on holidays (hearts in early February,
 shamrocks to St. Patrick's Day, Easter eggs before Easter, stars in early
 July, pumpkins in October, warm white bulbs in December). Click the TV's
 COLOR knob to change their color. The OPTIONS button turns the old-TV screen
-look, real (slow) disk loading with the border stripes, and the TV sounds on
-or off. Screen and loading choices count from the next game you run.
+look, real (slow) disk speed with the border stripes (off by default), and
+the quiet TV sounds on or off. Screen and loading choices count from the next game you run.

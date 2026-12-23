@@ -61,11 +61,11 @@ The TV also switches on like the old ones did: a bright line, a flash of static,
 
 ### Options
 
-The OPTIONS button has three switches, all on by default:
+The OPTIONS button has three switches:
 
-- **Old TV screen look (CRT):** soft scan lines and glow, like a real tube.
-- **Real disk loading:** no fast-forward. You watch the blue READY. screen, the LOAD command, the border stripes and the drive noise, and you wait, like in 1985. Turn it off if you'd rather jump straight in.
-- **TV sounds:** the click and hum when the TV turns on and off.
+- **Old TV screen look (CRT):** soft scan lines and glow, like a real tube. On by default.
+- **Real disk speed:** no fast-forward. You watch the blue READY. screen, the LOAD command, the border stripes and the drive noise, and you wait, like in 1985. Off by default, so games start fast.
+- **TV sounds:** a quiet click and hum when the TV turns on and off, and a soft bit of drive noise while a game starts. On by default.
 
 The screen and loading choices count from the next game you run.
 

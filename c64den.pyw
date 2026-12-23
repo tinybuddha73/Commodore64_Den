@@ -102,7 +102,15 @@ def make_sound(kind):
         for i in range(int(SOUND_RATE * seconds)):
             out.append(fn(i / SOUND_RATE, i / (SOUND_RATE * seconds)))
     click = lambda t, u: rnd.uniform(-1, 1) * (1 - u) ** 3 * 0.8
-    if kind == "tick":
+    if kind == "load":  # a disk drive getting going: a soft motor hum with the head stepping now and then
+        motor = lambda t, u: (math.sin(2 * math.pi * 88 * t) * 0.5 + rnd.uniform(-1, 1) * 0.25) * min(1, u * 8, (1 - u) * 6) * 0.3
+        t = 0.0
+        while t < 1.5:
+            gap = rnd.uniform(0.05, 0.16)
+            add(gap, motor)
+            add(0.014, lambda t, u: rnd.uniform(-1, 1) * (1 - u) ** 2 * 0.7 + math.sin(2 * math.pi * 210 * t) * (1 - u) * 0.3)
+            t += gap + 0.014
+    elif kind == "tick":
         add(0.012, click)
     elif kind == "on":
         add(0.02, click)
@@ -117,7 +125,8 @@ def make_sound(kind):
         w.setnchannels(1)
         w.setsampwidth(2)
         w.setframerate(SOUND_RATE)
-        w.writeframes(b"".join(int(max(-1, min(1, v)) * 32000).to_bytes(2, "little", signed=True) for v in out))
+        gain = 0.14 if kind == "load" else 0.4  # kept quiet on purpose
+        w.writeframes(b"".join(int(max(-1, min(1, v * gain)) * 32000).to_bytes(2, "little", signed=True) for v in out))
     return buf.getvalue()
 
 
@@ -497,7 +506,7 @@ class Den:
         self.tv_shade = self.anim_job = None
         self.tv_off = False
         saved = self.data.setdefault("options", {})
-        self.opts = {name: tk.BooleanVar(value=saved.get(name, True)) for name in ("crt", "real_load", "sounds")}
+        self.opts = {name: tk.BooleanVar(value=saved.get(name, name != "real_load")) for name in ("crt", "real_load", "sounds")}
         GAMES.mkdir(exist_ok=True)
         root.title("C64 Den")
         root.geometry("1000x560")
@@ -561,7 +570,7 @@ class Den:
         menu = tk.Menu(self.root, tearoff=0, font=FONT, bg=LIGHT, fg=BLUE, activebackground=BLUE,
                        activeforeground=LIGHT)
         menu.add_checkbutton(label="OLD TV SCREEN LOOK (CRT)", variable=self.opts["crt"], command=self.options_changed)
-        menu.add_checkbutton(label="REAL DISK LOADING (SLOW, WITH STRIPES)", variable=self.opts["real_load"],
+        menu.add_checkbutton(label="REAL DISK SPEED (SLOW, WITH STRIPES)", variable=self.opts["real_load"],
                              command=self.options_changed)
         menu.add_checkbutton(label="TV SOUNDS", variable=self.opts["sounds"], command=self.options_changed)
         menu.add_separator()
@@ -578,7 +587,7 @@ class Den:
         if self.opts["crt"].get():  # a CRT's soft glow and scan lines
             args += ["-VICIIfilter", "1", "-VICIIcrtscanlineshade", "560", "-VICIIcrtblur", "300"]
         if self.opts["real_load"].get():  # no warp speed: real drive, real wait, border stripes, drive noise
-            args += ["+autostart-warp", "-drive8truedrive", "-drivesound", "-drivesoundvolume", "1500"]
+            args += ["+autostart-warp", "-drive8truedrive", "-drivesound", "-drivesoundvolume", "500"]
         return args
 
     def play_sound(self, kind):
@@ -676,6 +685,8 @@ class Den:
                                else "LOADING...")
         self.save()
         self.proc, self.hwnd, self.tries = proc, None, 0
+        if not self.opts["real_load"].get():
+            self.play_sound("load")  # a quiet bit of drive noise while it starts (real speed has VICE's own)
         if WIN:
             self.enter_play()
             self.root.after(250, self.tick)
