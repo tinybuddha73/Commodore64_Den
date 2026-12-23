@@ -817,7 +817,7 @@ class Den:
             self.data.get("lights") if isinstance(self.data.get("lights"), bool) else None])
         self.light_style = tk.StringVar(value=self.data.get("light_style", "auto"))
         root.title("C64 Den")
-        root.geometry("1460x560")
+        root.geometry("760x640")
         root.configure(bg=LIGHT, padx=18, pady=18)
         screen = tk.Frame(root, bg=BLUE, padx=14, pady=10)
         screen.pack(fill="both", expand=True)
@@ -836,14 +836,15 @@ class Den:
         buttons = tk.Frame(screen, bg=BLUE)
         buttons.pack(side="bottom", fill="x", pady=(8, 0))
         self.buttons = {}
-        for text, cmd in (("RUN", self.run), ("PROGRAM", lambda: self.run(basic=True)), ("BACK", self.leave_play),
-                          ("POP OUT", self.toggle_tv), ("FIND GAMES", self.open_finder),
-                          ("CODING HELP", self.open_library),
-                          ("GAMES FOLDER", self.open_folder),
-                          ("REFRESH", self.scan), ("FIND VICE", self.pick_vice), ("OPTIONS", self.options_menu)):
+        names = (("RUN", self.run), ("PROGRAM", lambda: self.run(basic=True)), ("STOP", self.leave_play),
+                 ("FIND GAMES", self.open_finder), ("CODING HELP", self.open_library),
+                 ("GAMES FOLDER", self.open_folder), ("REFRESH", self.scan), ("FIND VICE", self.pick_vice),
+                 ("OPTIONS", self.options_menu))
+        for i, (text, cmd) in enumerate(names):  # three to a row; everything you do plays on the TV
             self.buttons[text] = tk.Button(buttons, text=text, command=cmd, font=FONT, bg=LIGHT,
-                                           fg=BLUE, relief="flat", padx=10)
-            self.buttons[text].pack(side="left", padx=(0, 8))
+                                           fg=BLUE, relief="flat", padx=6)
+            self.buttons[text].grid(row=i // 3, column=i % 3, sticky="ew", padx=4, pady=3)
+            buttons.columnconfigure(i % 3, weight=1, uniform="b")
         self.status = self.label(screen, "READY.")
         self.status.pack(side="bottom", anchor="w")
 
@@ -851,9 +852,9 @@ class Den:
         body.pack(fill="both", expand=True)
         self.list = tk.Listbox(body, width=34, font=FONT, bg=BLUE, fg=LIGHT, relief="solid",
                                selectbackground=LIGHT, selectforeground=BLUE, exportselection=False)
-        self.list.pack(side="left", fill="y")
+        self.list.pack(side="top", fill="both", expand=True)
         self.side = side = tk.Frame(body, bg=BLUE)
-        side.pack(side="left", fill="both", expand=True, padx=(10, 0))
+        side.pack(side="top", fill="x", pady=(8, 0))
         # Black play area where VICE's screen is shown (only packed while a game runs)
         self.stage = tk.Frame(body, bg="black")
         self.stage.bind("<Configure>", lambda _: self.fit())
@@ -865,8 +866,8 @@ class Den:
         self.played.pack(anchor="w")
         self.label(side, "WHERE I LEFT OFF:").pack(anchor="w")
         self.notes = tk.Text(side, font=FONT, bg=BLUE, fg=LIGHT, insertbackground=LIGHT,
-                             wrap="word", relief="solid", width=30, height=8, undo=True)
-        self.notes.pack(fill="both", expand=True)
+                             wrap="word", relief="solid", width=30, height=5, undo=True)
+        self.notes.pack(fill="x")
 
         self.list.bind("<<ListboxSelect>>", lambda _: self.select())
         self.list.bind("<Double-Button-1>", lambda _: self.run())
@@ -1032,7 +1033,10 @@ class Den:
     def run(self, basic=False, load=None):
         """Start VICE: with the selected game, or (basic=True) at the blue READY. screen for programming.
         load="name" also types LOAD"name",8 and RUN for you (that's how your own programs start from the list)."""
-        if self.proc or not (basic or self.current):
+        if self.proc:
+            self.status["text"] = "SOMETHING IS ALREADY RUNNING. PRESS STOP FIRST."
+            return
+        if not (basic or self.current):
             return
         if not basic and self.current.startswith("../programs/"):
             return self.run(basic=True, load=Path(self.current).name)
@@ -1075,33 +1079,28 @@ class Den:
         else:
             self.proc = None  # no embedding off Windows: VICE keeps its own window
 
+    def set_playing(self, playing):
+        for name in ("RUN", "PROGRAM"):
+            self.buttons[name]["state"] = "disabled" if playing else "normal"
+
     def enter_play(self):
-        """Swap the game list for the play area and make the window bigger."""
-        self.old_size = self.root.geometry().split("+")[0]
-        self.root.geometry("1240x780")
-        self.search.config(state="disabled")
-        self.list.pack_forget()
-        self.side.pack_configure(fill="y", expand=False)  # notes stay narrow, screen gets the rest
-        self.stage.pack(side="left", fill="both", expand=True, before=self.side)
+        """Something is running: the Den stays a menu, the picture goes on the TV when VICE's window appears."""
+        self.set_playing(True)
 
     def leave_play(self):
-        """Close VICE if it is still running and bring the game list back."""
-        if not self.proc:
+        """Stop whatever is running, turn the TV off and go back to the menu."""
+        if not (self.proc or self.tv):
             return
-        if self.proc.poll() is None:
+        if self.proc and self.proc.poll() is None:
             self.proc.terminate()
         self.close_tv()
         self.proc = self.hwnd = None
-        self.stage.pack_forget()
-        self.side.pack_configure(fill="both", expand=True)
-        self.list.pack(side="left", fill="y", before=self.side)
-        self.search.config(state="normal")
-        if self.old_size:
-            self.root.geometry(self.old_size)
+        self.basic = False
+        self.set_playing(False)
         self.status["text"] = "READY."
 
     def tick(self):
-        """Wait for VICE's window, move it into the play area, then watch for it closing."""
+        """Wait for VICE's window, put it in the TV, then watch for it closing."""
         if not self.proc:
             return
         if self.proc.poll() is not None:
@@ -1110,21 +1109,14 @@ class Den:
         if not self.hwnd:
             self.hwnd = vice_window(self.proc.pid)
             if self.hwnd:
-                embed_window(self.hwnd, self.stage.winfo_id())
-                self.fit()
-                self.focus_vice()
-                self.status["text"] = ("PROGRAMMING. TYPE SAVE\"NAME\",8 TO KEEP YOUR WORK. (OPTIONS > HOW TO PROGRAM)"
+                self.pop_out()
+                self.status["text"] = ("PROGRAMMING. SAVE\"NAME\",8 KEEPS YOUR WORK."
                                        if self.basic else "PLAYING: " + Path(self.current).stem.upper())
             else:
                 self.tries += 1
                 if self.tries > 80:  # ~20 seconds: give up and let VICE use its own window
                     self.proc = None
-                    self.stage.pack_forget()
-                    self.side.pack_configure(fill="both", expand=True)
-                    self.list.pack(side="left", fill="y", before=self.side)
-                    self.search.config(state="normal")
-                    if self.old_size:
-                        self.root.geometry(self.old_size)
+                    self.set_playing(False)
                     self.status["text"] = "VICE OPENED IN ITS OWN WINDOW."
                     return
         self.keep_focus()
@@ -1136,12 +1128,6 @@ class Den:
 
     # ---- The TV: the game pops out of the Den into a free-floating retro TV. No title bar,
     # no border: just the TV, rounded like the real thing, with the desktop showing around it.
-    def toggle_tv(self):
-        if self.tv:
-            self.pop_in()
-        elif self.proc and self.hwnd:
-            self.pop_out()
-
     def pop_out(self):
         tv = self.tv = tk.Toplevel(self.root)
         tv.title("C64 Den TV")
@@ -1170,15 +1156,10 @@ class Den:
         self.sprites, self.sprite_scale = {}, None
         self.light_set = next((i for i, (name, _) in enumerate(LIGHT_SETS) if name == self.data.get("light_color")), 0)
         tv.bind("<FocusIn>", lambda e: self.focus_vice() if e.widget is tv else None)
-        tv.protocol("WM_DELETE_WINDOW", self.pop_in)
-        self.stage_note["text"] = ("PLAYING ON THE TV.\n\nDRAG THE TV TO MOVE IT.\nMOUSE WHEEL OR THE CORNER\n"
-                                   "RESIZES IT. RIGHT-CLICK FOR MORE.\n\nCLICK THE COLOR KNOB TO CHANGE\nTHE LIGHTS. CLICK THE RED POWER BUTTON,\nOR POP IN, TO BRING IT BACK.")
-        self.stage_note.place(relx=0.5, rely=0.5, anchor="center")
-        self.buttons["POP OUT"]["text"] = "POP IN"
+        tv.protocol("WM_DELETE_WINDOW", self.leave_play)
         self.target = self.tv_stage
-        width, self.tv_dw, self.tv_dh = 760, 0, 0
-        height = round(width * TV_CH / TV_CW)
-        left, top = self.root.winfo_rootx() + 60, self.root.winfo_rooty() + 60
+        self.tv_dw = self.tv_dh = 0
+        width, height, left, top = self.tv_spot()
         tv.geometry(f"{width}x{height}+{left}+{top}")
         tv.update()
         if WIN:
@@ -1198,6 +1179,33 @@ class Den:
         if self.tv_lights.get():
             self.twinkle()
         self.power_on()
+
+    def tv_spot(self, want=840):
+        """Where the TV opens: beside the Den, never on top of it. Right side first, then left; the Den
+        slides to the screen's edge if neither side has room. Returns width, height, left, top."""
+        root, gap, ratio = self.root, 14, TV_CH / TV_CW
+        root.update_idletasks()
+        if WIN:
+            ml, mt, mr, mb = monitor_rect(root)
+        else:
+            ml, mt, mr, mb = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
+        dl, dt, dw, dh = root.winfo_x(), root.winfo_y(), root.winfo_width(), root.winfo_height()
+        room = lambda: (mr - (dl + dw) - gap, dl - ml - gap)  # free width on the right, on the left
+        if max(room()) < 420:  # no room beside it: tuck the Den against the left edge
+            dl = ml + 8
+            root.geometry(f"+{dl}+{dt}")
+            root.update_idletasks()
+        right, left_room = room()
+        if right >= min(want, 420) or right >= left_room:
+            width, left = min(want, right), dl + dw + gap
+        else:
+            width = min(want, left_room)
+            left = dl - gap - width
+        width = max(width, 300)
+        width = min(width, round((mb - mt - 40) / ratio))  # and short enough for the screen
+        height = round(width * ratio)
+        top = max(mt, min(dt, mb - height - 40))
+        return width, height, left, top
 
     def make_cutout(self):
         """The TV from the photo, cropped, with everything outside its rounded body masked off."""
@@ -1464,7 +1472,7 @@ class Den:
         self.tv_off = True
         size = self.make_shade()
         if not size:
-            self.pop_in()
+            self.leave_play()
             return
         w, h = size
         self.play_sound("off")
@@ -1472,7 +1480,7 @@ class Den:
         f += [(26, lambda k=k: self.bar(w, h, w, max(3, h * k / 6), "#e8e8ff")) for k in range(5, -1, -1)]
         f += [(26, lambda k=k: self.bar(w, h, w * k / 5, 3)) for k in range(4, 0, -1)]
         f += [(60, lambda: self.bar(w, h, 6, 6)), (70, lambda: self.bar(w, h, 3, 3, "#808080"))]
-        self.play_frames(f, self.pop_in)
+        self.play_frames(f, self.leave_play)
 
     def on_knob(self, event):
         """Is the mouse on the COLOR knob?"""
@@ -1574,7 +1582,7 @@ class Den:
     def tv_menu(self, event):
         menu = tk.Menu(self.tv, tearoff=0, font=FONT, bg=LIGHT, fg=BLUE, activebackground=BLUE,
                        activeforeground=LIGHT)
-        menu.add_command(label="POP IN", command=self.pop_in)
+        menu.add_command(label="TURN OFF (STOPS THE GAME)", command=self.power_off)
         menu.add_command(label="EXIT FULL SCREEN" if self.tv_full else "FULL SCREEN", command=self.tv_fullscreen)
         if not self.tv_full:
             menu.add_command(label="BIGGER", command=lambda: self.tv_scale(1.25))
@@ -1608,16 +1616,6 @@ class Den:
         self.tv.update()  # let Tk apply the new size and position before anything else touches the window
         self.tv_top()
 
-    def pop_in(self):
-        if not self.tv:
-            return
-        self.target = self.stage
-        if self.hwnd:
-            embed_window(self.hwnd, self.stage.winfo_id())
-        self.close_tv()
-        self.fit()
-        self.focus_vice()
-
     def close_tv(self):
         """Throw the TV window away. Caller must already have moved VICE out of it."""
         if self.anim_job:
@@ -1632,8 +1630,6 @@ class Den:
             self.tv.destroy()
         self.tv = self.tv_canvas = self.tv_stage = None
         self.target = self.stage
-        self.stage_note.place_forget()
-        self.buttons["POP OUT"]["text"] = "POP OUT"
 
     def focus_vice(self):
         if self.hwnd:

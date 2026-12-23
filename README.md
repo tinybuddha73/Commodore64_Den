@@ -1,6 +1,6 @@
 # C64 Den
 
-A cozy little game library for your Commodore 64 collection. Pick a game from a blue C64-style screen, and it plays right inside the window. Pop it out onto a free-floating 1970s TV when you want to feel like you're back in the living room.
+A cozy little game library for your Commodore 64 collection. Pick a game from a blue C64-style screen, and it plays on a free-floating 1970s TV that opens beside the Den, like you're back in the living room.
 
 by Brian Yonek
 
@@ -10,7 +10,7 @@ by Brian Yonek
 
 - **A library, not a launcher.** Searchable list of your games, with a "where I left off" notes box for each one (a map, a password, the thing you meant to try next). Last played dates are kept too.
 - **Plays in the window.** The emulator ([VICE](https://vice-emu.sourceforge.io/)) runs inside the Den. No second window, no setup.
-- **A TV you can pop out.** One click and the game lifts out onto a retro TV with rounded corners and no window border. Drag it anywhere, resize it, or send it full screen on a second display or a real TV.
+- **A TV for a screen.** The Den is just the menu where you pick what to do. Games and your own programs play on a retro TV with rounded corners and no window border, which opens beside the Den and never on top of it. Drag it anywhere, resize it, or send it full screen on a second display or a real TV.
 - **Find games from inside the app.** Search the Internet Archive's C64 software collection, check a few games, and download them straight into your library.
 - **Unzip and run.** No installer and no Python needed. Your games, notes and the emulator all live in the one folder (VICE keeps its own settings in your AppData folder).
 
@@ -28,7 +28,7 @@ Windows, 64-bit. Built and tested on Windows 11. The exe isn't code-signed, so W
 
 **Add games.** Click **GAMES FOLDER** and drop in your own `.d64 .d71 .d81 .g64 .t64 .tap .prg .crt` files, then click **REFRESH**. Subfolders are fine. Or use **FIND GAMES** (below).
 
-**Play.** Pick a game and click **RUN** (or double-click it, or press Enter). Click the game screen once so your keyboard goes to it. **F12** opens VICE's own menu for joystick settings, disk swapping, save states and so on. **BACK** closes the game.
+**Play.** Pick a game and click **RUN** (or double-click it, or press Enter). The TV opens beside the Den. Click the TV once so your keyboard goes to it. **F12** opens VICE's own menu for joystick settings, disk swapping, save states and so on. **STOP** (or the TV's power button) closes the game.
 
 **Notes.** Type in the *where I left off* box. They save on their own. Notes are not a game save; they're your reminders.
 
@@ -45,15 +45,15 @@ Click **FIND GAMES**, type a name, and press **SEARCH** (or just press it to see
 
 ### The TV
 
-Click **POP OUT** while a game is running.
+The TV opens by itself whenever you run a game or click **PROGRAM**.
 
 | Do this | To get this |
 | --- | --- |
 | Drag the TV's frame | Move it (to another monitor, even) |
 | Mouse wheel over the frame, or drag the bottom-right corner | Resize it. The shape stays fixed |
 | Double-click the frame | Full screen on whichever monitor it's on. Double-click again to go back |
-| Right-click the frame | Menu: pop in, full screen, bigger, smaller, keep on top, next light color, twinkle lights |
-| Click the red **POWER** button | Turn the TV off and put the game back in the Den (the game keeps running) |
+| Right-click the frame | Menu: turn off, full screen, bigger, smaller, keep on top, next light color, twinkle lights |
+| Click the red **POWER** button | Turn the TV off. This closes the game, so save your work first |
 
 The TV wears holiday lights on the right days, and they twinkle: hearts in early February, shamrocks to St. Patrick's Day, Easter eggs in the two weeks before Easter, stars in early July, pumpkins in October, and the little warm-white bulbs in December. Click the TV's COLOR knob to change their color (holiday colors, warm white, multicolor, red, green, blue), and turn them off or on from the right-click menu (TWINKLE LIGHTS). Your choice is remembered; on an ordinary day they're off until you turn them on. Prefer them all year? OPTIONS > TV LIGHTS > ALWAYS ON turns them on any day, and OPTIONS > LIGHT STYLE picks hearts, shamrocks, eggs, stars, pumpkins or Christmas bulbs whatever the date.
 

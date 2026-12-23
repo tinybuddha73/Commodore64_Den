@@ -9,14 +9,15 @@ PLAY
 1. Double-click C64Den.exe
 2. Click FIND GAMES to search archive.org and download games (see below),
    or click GAMES FOLDER, drop in your own game files, then click REFRESH
-3. Pick a game and click RUN. The game plays inside the Den window.
-4. POP OUT lifts the game out into a free-floating retro TV. Drag the TV to
+3. Pick a game and click RUN. The game plays on a retro TV that opens beside
+   the Den, never on top of it.
+4. Drag the TV to
    move it (even to another screen or a real TV). Roll the mouse wheel over
    the TV frame, or drag its bottom-right corner, to resize it. Double-click
-   the frame for full screen. Right-click the frame for a menu (pop in,
-   full screen, bigger, smaller, keep on top, next light color, twinkle lights). Click the TV's red POWER
-   button (or press POP IN) to turn it off and bring the game back.
-5. BACK closes the game and returns to the list.
+   the frame for full screen. Right-click the frame for a menu (turn off,
+   full screen, bigger, smaller, keep on top, next light color, twinkle lights).
+   Click the TV's red POWER button to turn it off and close the game.
+5. STOP also closes the game and turns the TV off.
 
 FIND GAMES
 Type a name and press SEARCH (or just press SEARCH to see the most popular).
