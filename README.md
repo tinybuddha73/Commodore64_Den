@@ -55,7 +55,7 @@ Click **POP OUT** while a game is running.
 | Right-click the frame | Menu: pop in, full screen, bigger, smaller, keep on top, twinkle lights |
 | Click the red **POWER** button | Turn the TV off and put the game back in the Den (the game keeps running) |
 
-In December the TV wears a string of twinkling lights, like the one on the family set. Turn them off or on any time from the right-click menu (TWINKLE LIGHTS); your choice is remembered, and the rest of the year they're off unless you turn them on.
+In December the TV wears a string of twinkling warm-white lights, like the ones around the family set. Turn them off or on any time from the right-click menu (TWINKLE LIGHTS); your choice is remembered, and the rest of the year they're off unless you turn them on.
 
 The game's own keyboard input works in the TV, in full screen, and everywhere in between.
 

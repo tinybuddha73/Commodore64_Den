@@ -38,16 +38,10 @@ TV_GLASS = (195 / 1152, 205 / 864, 796 / 1152, 665 / 864)
 TV_RATIO = 1152 / 864
 # The floating TV: the part of the photo that is the TV, its rounded body (the rest is see-through),
 # and the colour Windows treats as "see-through".
-TV_CROP = (80, 85, 1075, 780)
+TV_CROP = (46, 52, 1106, 812)  # the body plus a margin for the lights to hang in
 TV_BODY = (88, 94, 1064, 770)
 TV_RADIUS = 42
-LIGHT_COLORS = ["#ff2a2a", "#2bd94a", "#3a7bff", "#ffd028", "#ff8a1f"]  # the old big-bulb set
-
-
-def mix(a, b, t):
-    """Blend colour a toward colour b by t (0 to 1), both as #rrggbb."""
-    ca, cb = [int(a[i:i + 2], 16) for i in (1, 3, 5)], [int(b[i:i + 2], 16) for i in (1, 3, 5)]
-    return "#%02x%02x%02x" % tuple(round(x + (y - x) * t) for x, y in zip(ca, cb))
+LIGHT_ON, LIGHT_DIM, LIGHT_HALO = "#fff2c4", "#6e5c3a", "#6f5a2a"  # warm white mini lights
 TV_KEY = "#010101"
 TV_POWER = (896, 498, 940, 522)  # the red POWER button in the photo (clicking it turns the TV off)
 TV_CW, TV_CH = TV_CROP[2] - TV_CROP[0], TV_CROP[3] - TV_CROP[1]
@@ -735,62 +729,68 @@ class Den:
         return datetime.now().month == 12 if saved is None else bool(saved)
 
     @staticmethod
-    def light_path(inset=14, spacing=40):
-        """Evenly spaced points (photo coordinates) along the TV body's rounded edge."""
+    def light_path(step=4):
+        """Points every few pixels along the TV body's rounded edge (photo coordinates), each with the
+        direction pointing out of the TV: (x, y, outward_x, outward_y)."""
         x0, y0, x1, y1 = TV_BODY
-        x0, y0, x1, y1, r = x0 + inset, y0 + inset, x1 - inset, y1 - inset, TV_RADIUS - inset
+        r = TV_RADIUS
         pts = []
         for cx, cy, a0 in ((x1 - r, y0 + r, -90), (x1 - r, y1 - r, 0), (x0 + r, y1 - r, 90), (x0 + r, y0 + r, 180)):
-            for i in range(13):
-                a = math.radians(a0 + i * 90 / 12)
-                pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+            for i in range(25):
+                a = math.radians(a0 + i * 90 / 24)
+                pts.append((cx + r * math.cos(a), cy + r * math.sin(a), math.cos(a), math.sin(a)))
         pts.append(pts[0])
-        total = [0.0]
-        for (ax, ay), (bx, by) in zip(pts, pts[1:]):
-            total.append(total[-1] + math.hypot(bx - ax, by - ay))
-        n = max(8, round(total[-1] / spacing))
-        out, j = [], 0
-        for k in range(n):
-            d = total[-1] * k / n
-            while total[j + 1] < d:
-                j += 1
-            t = (d - total[j]) / ((total[j + 1] - total[j]) or 1)
-            out.append((pts[j][0] + t * (pts[j + 1][0] - pts[j][0]), pts[j][1] + t * (pts[j + 1][1] - pts[j][1])))
-        return pts, out
+        out = []
+        for (ax, ay, nx, ny), (bx, by, _, _) in zip(pts, pts[1:]):
+            n = max(1, round(math.hypot(bx - ax, by - ay) / step))
+            for k in range(n):
+                t = k / n
+                u = math.hypot(nx, ny)
+                out.append((ax + t * (bx - ax), ay + t * (by - ay), nx / u, ny / u))
+        return out
 
     def draw_lights(self):
+        """A string of little warm-white lights draped around the TV: a thin dark wire that scallops
+        between bulbs, and a bulb every so often hanging off it at a slightly different angle."""
         c = self.tv_canvas
         c.delete("lights")
         self.tv_bulbs = []
         if not (self.tv_lights.get() and self.tv_map):
             return
         ax, ay, sx, sy = self.tv_map
-        wire, bulbs = self.light_path()
-        flat = [v for x, y in wire for v in (ax + x * sx, ay + y * sy)]
-        c.create_line(*flat, fill="#0d2b12", width=max(1, round(2.5 * sx)), tags="lights")
-        rad = max(3.0, 8 * sx)
-        for i, (x, y) in enumerate(bulbs):
-            px, py = ax + x * sx, ay + y * sy
-            color = LIGHT_COLORS[i % len(LIGHT_COLORS)]
-            glow = c.create_oval(px - rad * 1.7, py - rad * 1.7, px + rad * 1.7, py + rad * 1.7,
-                                 fill=mix(color, "#000000", 0.55), outline="", tags="lights")
-            bulb = c.create_oval(px - rad, py - rad, px + rad, py + rad, fill=color,
-                                 outline=mix(color, "#ffffff", 0.5), tags="lights")
-            self.tv_bulbs.append((glow, bulb, color))
+        rnd = random.Random(7)  # same layout every redraw
+        path, gap = self.light_path(), 9  # a bulb every 9 points (about 36 photo pixels)
+        flat = []
+        for i, (x, y, nx, ny) in enumerate(path):
+            sag = 7 * abs(math.sin(math.pi * (i % gap) / gap))  # the wire droops between bulbs
+            flat += [ax + (x + nx * (2 + sag)) * sx, ay + (y + ny * (2 + sag)) * sy]
+        c.create_line(*flat, fill="#1b261f", width=max(1, round(2.2 * sx)), tags="lights")
+        for i in range(0, len(path), gap):
+            x, y, nx, ny = path[i]
+            tilt = math.radians(rnd.uniform(-60, 60))
+            dx, dy = nx * math.cos(tilt) - ny * math.sin(tilt), nx * math.sin(tilt) + ny * math.cos(tilt)
+            bx, by = x + nx * 2, y + ny * 2  # where the bulb is clipped to the wire
+            sock = (ax + bx * sx, ay + by * sy, ax + (bx + dx * 9) * sx, ay + (by + dy * 9) * sy)
+            c.create_line(*sock, fill="#1b261f", width=max(2, round(5 * sx)), tags="lights")
+            tip = (ax + (bx + dx * 21) * sx, ay + (by + dy * 21) * sy)
+            halo = c.create_oval(tip[0] - 10 * sx, tip[1] - 10 * sx, tip[0] + 10 * sx, tip[1] + 10 * sx,
+                                 fill=LIGHT_HALO, outline="", tags="lights")
+            bulb = c.create_line(sock[2], sock[3], *tip, fill=LIGHT_ON, width=max(3, round(6 * sx)),
+                                 capstyle="round", tags="lights")
+            self.tv_bulbs.append((halo, bulb))
 
     def twinkle(self):
-        """Every so often, flip a few bulbs between bright and dim."""
+        """Every so often, flip a few bulbs between bright and dim, like a string with a loose bulb."""
         self.lights_job = None
         if not (self.tv and self.tv_lights.get()):
             return
         c = self.tv_canvas
-        for glow, bulb, color in self.tv_bulbs:
-            if random.random() < 0.3:
-                bright = random.random() < 0.65
-                c.itemconfig(bulb, fill=color if bright else mix(color, "#000000", 0.7),
-                             outline=mix(color, "#ffffff", 0.5) if bright else mix(color, "#000000", 0.5))
-                c.itemconfig(glow, state="normal" if bright else "hidden")
-        self.lights_job = self.root.after(random.randint(180, 420), self.twinkle)
+        for halo, bulb in self.tv_bulbs:
+            if random.random() < 0.25:
+                bright = random.random() < 0.7
+                c.itemconfig(bulb, fill=LIGHT_ON if bright else LIGHT_DIM)
+                c.itemconfig(halo, state="normal" if bright else "hidden")
+        self.lights_job = self.root.after(random.randint(150, 380), self.twinkle)
 
     def toggle_lights(self):
         self.data["lights"] = bool(self.tv_lights.get())
