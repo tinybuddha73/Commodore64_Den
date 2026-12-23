@@ -15,6 +15,7 @@ import tkinter as tk
 import urllib.parse
 import urllib.request
 import wave
+import webbrowser
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from tkinter import filedialog, messagebox
@@ -25,6 +26,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = Path(__file__).resolve().parent
 GAMES = HERE / "games"
+BOOKS = HERE / "books"        # manuals and books you download from the CODING HELP window
 PROGRAMS = HERE / "programs"  # where the programs you write on the C64 are saved (drive 8 is this folder)
 DATA = HERE / "den_data.json"
 TYPES = {".d64", ".d71", ".d81", ".g64", ".t64", ".tap", ".prg", ".crt"}
@@ -179,7 +181,10 @@ as MY: NAME, so you can run one with a double-click.
 
 KEYS: Esc = RUN/STOP, Home = HOME, Backspace = DEL,
 F1 to F8 are the C64's function keys.
-F12 opens VICE's own menu."""
+F12 opens VICE's own menu.
+
+STUCK? Click CODING HELP for old C64 books and manuals
+(Programmer's Reference Guide and more) and web searches."""
 
 
 def asset(name):
@@ -547,6 +552,247 @@ class Finder:
         self.draw()
 
 
+BOOK_COLLECTIONS = "(collection:commodore_c64_books OR collection:commodore_c64_manuals)"
+WEB_SEARCHES = (  # name, URL with {} for what you typed (opens in your normal browser)
+    ("C64-WIKI", "https://www.c64-wiki.com/index.php?search={}"),
+    ("CODEBASE64", "https://codebase64.net/doku.php?do=search&q={}"),
+    ("INSIDE THE BOOKS", "https://archive.org/search?query={}+collection%3Acommodore_c64_books&sin=TXT"),
+    ("WEB SEARCH", "https://duckduckgo.com/?q=c64+{}"),
+)
+
+
+def ia_books(words, page):
+    """Return (total, [(identifier, title)]) for C64 books and manuals on archive.org, most popular first."""
+    terms = [t for t in (re.sub(r"[^A-Za-z0-9]", "", w) for w in words.split()) if t]
+    q = "mediatype:texts AND " + BOOK_COLLECTIONS
+    if terms:
+        both = " AND ".join(terms)
+        q += f" AND (title:({both}) OR subject:({both}) OR description:({both}))"
+    params = urllib.parse.urlencode([("q", q), ("fl[]", "identifier"), ("fl[]", "title"),
+                                     ("rows", PAGE), ("page", page),
+                                     ("sort[]", "downloads desc"), ("output", "json")])
+    with http_open(SEARCH_URL + "?" + params) as resp:
+        found = json.load(resp)["response"]
+    rows = []
+    for doc in found["docs"]:
+        title = doc.get("title", doc["identifier"])
+        rows.append((doc["identifier"], title[0] if isinstance(title, list) else title))
+    return found["numFound"], rows
+
+
+def ia_book_file(identifier):
+    """The best file to read from one archive.org book: its smallest PDF, else an EPUB. Returns (name, size) or None."""
+    with http_open("https://archive.org/metadata/" + urllib.parse.quote(identifier)) as resp:
+        files = json.load(resp).get("files", [])
+    for ext in (".pdf", ".epub"):
+        found = [(int(f.get("size") or 0), f["name"]) for f in files
+                 if "/" not in f.get("name", "") and f["name"].lower().endswith(ext) and int(f.get("size") or 0) > 0]
+        if found:
+            size, name = min(found)
+            return name, size
+    return None
+
+
+class CodingHelp:
+    """CODING HELP window: find C64 programming books on archive.org, or search the web for C64 answers."""
+
+    def __init__(self, app):
+        self.app, self.root = app, app.root
+        self.rows, self.page, self.total, self.busy = [], 1, 0, False
+        self.events = queue.Queue()
+        win = self.win = tk.Toplevel(self.root)
+        win.title("C64 Den: Coding Help")
+        win.geometry("820x640")
+        win.configure(bg=LIGHT, padx=14, pady=14)
+        scr = tk.Frame(win, bg=BLUE, padx=12, pady=8)
+        scr.pack(fill="both", expand=True)
+        app.label(scr, "**** CODING HELP ****").pack()
+        app.label(scr, "BOOKS AND MANUALS FROM ARCHIVE.ORG, OR ASK THE WEB").pack()
+        top = tk.Frame(scr, bg=BLUE)
+        top.pack(fill="x", pady=6)
+        app.label(top, "SEARCH:").pack(side="left")
+        self.query = app.entry(top)
+        self.query.pack(side="left", fill="x", expand=True, padx=6)
+        self.query.bind("<Return>", lambda _: self.search(1))
+        self.btn_search = self.button(top, "FIND BOOKS", lambda: self.search(1))
+        web = tk.Frame(scr, bg=BLUE)
+        web.pack(fill="x", pady=(0, 6))
+        app.label(web, "ASK THE WEB:").pack(side="left")
+        for name, url in WEB_SEARCHES:
+            self.button(web, name, lambda u=url: self.web(u), pad=(8, 0))
+        self.count = app.label(scr, "")
+        self.count.pack(anchor="w")
+        self.list = tk.Listbox(scr, font=FONT, bg=BLUE, fg=LIGHT, relief="solid", activestyle="none",
+                               selectbackground=LIGHT, selectforeground=BLUE, exportselection=False)
+        self.list.pack(fill="both", expand=True)
+        self.list.bind("<Double-Button-1>", lambda _: self.read_online())
+        self.list.bind("<<ListboxSelect>>", lambda _: self.update_buttons())
+        self.bar = tk.Canvas(scr, height=18, bg=BLUE, highlightthickness=1, highlightbackground=LIGHT)
+        self.bar.pack(fill="x", pady=(6, 0))
+        self.status = app.label(scr, "PRESS FIND BOOKS FOR THE MOST POPULAR, OR TYPE A TOPIC LIKE SPRITES OR ASSEMBLY.")
+        self.status.pack(anchor="w")
+        foot = tk.Frame(scr, bg=BLUE)
+        foot.pack(fill="x", pady=(6, 0))
+        self.btn_prev = self.button(foot, "PREV", lambda: self.search(self.page - 1), pad=(0, 8))
+        self.btn_next = self.button(foot, "NEXT", lambda: self.search(self.page + 1), pad=(0, 8))
+        self.btn_read = self.button(foot, "READ ONLINE", self.read_online, pad=(0, 8))
+        self.btn_get = self.button(foot, "DOWNLOAD", self.download, pad=(0, 8))
+        self.button(foot, "MY BOOKS", self.open_books, pad=(0, 8))
+        self.button(foot, "CLOSE", self.close, pad=(0, 0))
+        win.protocol("WM_DELETE_WINDOW", self.close)
+        self.update_buttons()
+        self.search(1)
+
+    def button(self, parent, text, cmd, pad=(8, 0)):
+        b = tk.Button(parent, text=text, command=cmd, font=FONT, bg=LIGHT, fg=BLUE,
+                      relief="flat", padx=10, disabledforeground=BLUE)
+        b.pack(side="left", padx=pad)
+        return b
+
+    def close(self):
+        self.app.library = None
+        self.win.destroy()
+
+    def picked(self):
+        sel = self.list.curselection()
+        return self.rows[sel[0]] if sel and sel[0] < len(self.rows) else None
+
+    def update_buttons(self):
+        pages = max(1, -(-self.total // PAGE))
+        state = lambda ok: "normal" if ok else "disabled"
+        idle = not self.busy
+        self.btn_search["state"] = state(idle)
+        self.btn_prev["state"] = state(idle and self.page > 1)
+        self.btn_next["state"] = state(idle and self.page < pages)
+        self.btn_read["state"] = state(self.picked() is not None)
+        self.btn_get["state"] = state(idle and self.picked() is not None)
+
+    def web(self, template):
+        words = self.query.get().strip() or "programming"
+        webbrowser.open(template.format(urllib.parse.quote_plus(words)))
+        self.status["text"] = "OPENED IN YOUR BROWSER."
+
+    def read_online(self):
+        pick = self.picked()
+        if pick:
+            webbrowser.open("https://archive.org/details/" + urllib.parse.quote(pick[0]))
+            self.status["text"] = "OPENED IN YOUR BROWSER."
+
+    def open_books(self):
+        BOOKS.mkdir(exist_ok=True)
+        if hasattr(os, "startfile"):
+            os.startfile(BOOKS)
+        else:
+            messagebox.showinfo("C64 Den", str(BOOKS))
+
+    def draw(self):
+        self.list.delete(0, "end")
+        for ident, title in self.rows:
+            have = "  <DOWNLOADED>" if any(BOOKS.glob(safe_name(ident) + ".*")) else ""
+            self.list.insert("end", title + have)
+        self.update_buttons()
+
+    # ---- network work runs on a thread; it only talks to the screen through self.events
+    def run_thread(self, job):
+        self.busy = True
+        self.update_buttons()
+        threading.Thread(target=job, daemon=True).start()
+        self.root.after(100, self.poll)
+
+    def poll(self):
+        try:
+            while True:
+                kind, *args = self.events.get_nowait()
+                getattr(self, "on_" + kind)(*args)
+        except queue.Empty:
+            pass
+        if self.busy and self.win.winfo_exists():
+            self.root.after(100, self.poll)
+
+    def search(self, page):
+        if self.busy:
+            return
+        words = self.query.get()
+        self.status["text"] = "SEARCHING ARCHIVE.ORG..."
+        self.set_bar(0)
+
+        def job():
+            try:
+                total, rows = ia_books(words, page)
+                self.events.put(("results", page, total, rows))
+            except Exception as err:
+                self.events.put(("fail", "CAN'T REACH ARCHIVE.ORG: " + str(err)[:60]))
+        self.run_thread(job)
+
+    def on_results(self, page, total, rows):
+        self.busy, self.page, self.total, self.rows = False, page, total, rows
+        pages = max(1, -(-total // PAGE))
+        self.count["text"] = f"{total} BOOKS AND MANUALS. PAGE {page} OF {pages}."
+        self.status["text"] = ("CLICK ONE, THEN READ ONLINE OR DOWNLOAD." if rows
+                               else "NOTHING FOUND. TRY ONE WORD, OR USE INSIDE THE BOOKS ABOVE.")
+        self.draw()
+
+    def on_fail(self, text):
+        self.busy = False
+        self.status["text"] = text
+        self.draw()
+
+    def download(self):
+        pick = self.picked()
+        if self.busy or not pick:
+            return
+        ident, title = pick
+
+        def job():
+            try:
+                self.events.put(("status", "LOOKING UP " + title.upper()[:50]))
+                best = ia_book_file(ident)
+                if not best:
+                    self.events.put(("fail", "NO PDF OR EPUB FOR THAT ONE. TRY READ ONLINE."))
+                    return
+                name, size = best
+                BOOKS.mkdir(exist_ok=True)
+                dest = BOOKS / (safe_name(ident) + Path(name).suffix.lower())
+                part = dest.with_suffix(dest.suffix + ".part")
+                done = 0
+                self.events.put(("status", f"DOWNLOADING {size // 1048576 + 1} MB..."))
+                url = f"https://archive.org/download/{urllib.parse.quote(ident)}/{urllib.parse.quote(name)}"
+                with http_open(url) as resp, open(part, "wb") as out:
+                    while True:
+                        chunk = resp.read(64 * 1024)
+                        if not chunk:
+                            break
+                        out.write(chunk)
+                        done += len(chunk)
+                        self.events.put(("bar", done / size))
+                if part.stat().st_size != size:
+                    part.unlink()
+                    raise OSError("FILE CAME DOWN THE WRONG SIZE")
+                part.replace(dest)
+                self.events.put(("done", dest))
+            except Exception as err:
+                self.events.put(("fail", "DOWNLOAD STOPPED: " + str(err)[:60]))
+        self.run_thread(job)
+
+    def set_bar(self, fraction):
+        self.bar.delete("all")
+        self.bar.create_rectangle(0, 0, int(self.bar.winfo_width() * min(fraction, 1)), 18, fill=LIGHT, width=0)
+
+    def on_bar(self, fraction):
+        self.set_bar(fraction)
+
+    def on_status(self, text):
+        self.status["text"] = text
+
+    def on_done(self, dest):
+        self.busy = False
+        self.set_bar(1)
+        self.status["text"] = "GOT IT. OPENING " + dest.name.upper()[:40]
+        self.draw()
+        if hasattr(os, "startfile"):
+            os.startfile(dest)
+
+
 class Den:
     def __init__(self, root):
         self.root, self.data = root, load_data()
@@ -554,7 +800,7 @@ class Den:
         self.proc, self.hwnd, self.tries, self.old_size = None, None, 0, None
         self.tv = self.tv_canvas = self.tv_stage = self.tv_photo = self.tv_art = None
         self.target = None  # the frame VICE currently lives in
-        self.finder = None
+        self.finder = self.library = None
         self.today = None  # tests set this to pretend it's another day
         self.sounds = {}
         self.tv_shade = self.anim_job = None
@@ -571,7 +817,7 @@ class Den:
             self.data.get("lights") if isinstance(self.data.get("lights"), bool) else None])
         self.light_style = tk.StringVar(value=self.data.get("light_style", "auto"))
         root.title("C64 Den")
-        root.geometry("1120x560")
+        root.geometry("1460x560")
         root.configure(bg=LIGHT, padx=18, pady=18)
         screen = tk.Frame(root, bg=BLUE, padx=14, pady=10)
         screen.pack(fill="both", expand=True)
@@ -592,6 +838,7 @@ class Den:
         self.buttons = {}
         for text, cmd in (("RUN", self.run), ("PROGRAM", lambda: self.run(basic=True)), ("BACK", self.leave_play),
                           ("POP OUT", self.toggle_tv), ("FIND GAMES", self.open_finder),
+                          ("CODING HELP", self.open_library),
                           ("GAMES FOLDER", self.open_folder),
                           ("REFRESH", self.scan), ("FIND VICE", self.pick_vice), ("OPTIONS", self.options_menu)):
             self.buttons[text] = tk.Button(buttons, text=text, command=cmd, font=FONT, bg=LIGHT,
@@ -643,6 +890,7 @@ class Den:
         menu.add_cascade(label="LIGHT STYLE", menu=self.light_style_menu(menu))
         menu.add_separator()
         menu.add_command(label="HOW TO PROGRAM THE C64...", command=self.show_help)
+        menu.add_command(label="CODING HELP (BOOKS AND WEB SEARCH)...", command=self.open_library)
         menu.add_command(label="OPEN THE PROGRAMS FOLDER", command=self.open_programs)
         menu.add_separator()
         menu.add_command(label="(SCREEN AND LOADING CHOICES COUNT FROM THE NEXT GAME YOU RUN)", state="disabled")
@@ -1413,6 +1661,12 @@ class Den:
             self.finder.win.lift()
         else:
             self.finder = Finder(self)
+
+    def open_library(self):
+        if self.library and self.library.win.winfo_exists():
+            self.library.win.lift()
+        else:
+            self.library = CodingHelp(self)
 
     def open_folder(self):
         if hasattr(os, "startfile"):

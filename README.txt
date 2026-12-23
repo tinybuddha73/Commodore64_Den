@@ -51,3 +51,9 @@ in the game list as MY: NAME. OPTIONS has a how-to page and the lights:
 TV LIGHTS > ALWAYS ON turns the holiday lights on any day of the year, and
 LIGHT STYLE picks the bulb shape.
 
+CODING HELP
+Click CODING HELP to search archive.org's old C64 books and manuals. READ
+ONLINE opens one in your browser; DOWNLOAD keeps a copy in the books folder
+next to this app. The ASK THE WEB buttons search C64-Wiki, Codebase64, inside
+the archive's books, or the web, in your normal browser.
+

@@ -71,6 +71,10 @@ RUN
 
 Save your work with `SAVE"MYGAME",8`. That makes a plain file called `mygame` in the `programs` folder next to the app (the C64 doesn't add `.prg`), so your programs are just files you can back up, copy or share. `LOAD"MYGAME",8` brings one back, and `LOAD"$",8` then `LIST` shows everything you've saved. Your programs also appear in the game list as **MY: NAME**; double-click one to load and run it. A sample called HELLO is there to start with. OPTIONS > HOW TO PROGRAM THE C64 has a one-page cheat sheet, and OPTIONS > OPEN THE PROGRAMS FOLDER opens the folder.
 
+### Coding help
+
+Stuck? Click **CODING HELP**. It searches archive.org's collection of old C64 books and manuals (the Programmer's Reference Guide, assembly books, graphics and sound books and more). Pick one and press **READ ONLINE** to open it in your browser, or **DOWNLOAD** to keep a copy in the `books` folder and open it. The **ASK THE WEB** buttons take whatever you typed to C64-Wiki, Codebase64, a full-text search *inside* the archive's books, or a general web search, all in your normal browser. Only get books you're comfortable having; the archive hosts scans of out-of-print titles.
+
 ### Options
 
 The OPTIONS button has three switches:
