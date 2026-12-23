@@ -29,7 +29,7 @@ Windows, 64-bit. Built and tested on Windows 11. The exe isn't code-signed, so W
 
 C64 Den is a Python program packaged into an exe with PyInstaller. A few antivirus engines flag that kind of package on sight, whatever is inside it, and the exe isn't code-signed. So you may see a warning.
 
-For build 10, `C64Den.exe` (SHA-256 `a152ffd8f1809cf636d099d10f9e3e9b52e5285381fc11381eadfc178ff2c44e`) was checked on VirusTotal on Dec 23, 2026: 2 of 58 engines flagged it (Bkav Pro and SecureAge, both with generic labels, no named malware). I think those are false alarms, but a scan can't prove that, so don't just take my word for it:
+For build 11, `C64Den.exe` (SHA-256 `20153eadab8fbe12e0a8895073812aca7979b6be6966bc491bbaf74fea9b5bcc`) was checked on VirusTotal on Dec 23, 2026: 4 of 61 engines flagged it (Bkav Pro, CrowdStrike Falcon, DeepInstinct and SecureAge). All four labels are generic, machine-learning style guesses, and none names a malware family. Build 10 scored 2 of 58 on the same kind of check. I think these are false alarms, but a scan can't prove that, so don't just take my word for it:
 
 - All of the code is in this repo (`c64den.pyw`, one file you can read).
 - The exe is built on GitHub's servers by the public workflow in `.github/workflows/build-exe.yml`, and the VICE download is checked against a fixed hash.
