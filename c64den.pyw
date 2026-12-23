@@ -1,6 +1,7 @@
 """C64 Den - a little game library that launches your games in VICE.
 Author: Brian Yonek
 """
+import io
 import json
 import math
 import os
@@ -13,7 +14,8 @@ import threading
 import tkinter as tk
 import urllib.parse
 import urllib.request
-from datetime import datetime
+import wave
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
@@ -41,10 +43,84 @@ TV_RATIO = 1152 / 864
 TV_CROP = (46, 52, 1106, 812)  # the body plus a margin for the lights to hang in
 TV_BODY = (88, 94, 1064, 770)
 TV_RADIUS = 42
-# The light colours the TV's COLOR knob cycles through (the bulbs take these in turn).
-LIGHT_SETS = [("WARM WHITE", ["#ffcf7a"]),
+# The light colours the TV's COLOR knob cycles through. The first one is the holiday's own colours.
+LIGHT_SETS = [("HOLIDAY", None),
+              ("WARM WHITE", ["#ffcf7a"]),
               ("MULTICOLOR", ["#ff3b30", "#2fd24f", "#3d7bff", "#ffd028", "#ff8a1f"]),
               ("RED", ["#ff3030"]), ("GREEN", ["#31d64e"]), ("BLUE", ["#4a82ff"])]
+# Each holiday: the shape of its bulbs and their usual colours.
+HOLIDAYS = {"candle": ["#ffcf7a"],
+            "heart": ["#ff3b5c", "#ff8fb1", "#ffe6ee"],
+            "shamrock": ["#2fd24f", "#9dff9d"],
+            "egg": ["#ff9ec4", "#9fd8ff", "#fff08a", "#b8f5b0"],
+            "star": ["#ff3030", "#ffffff", "#4a82ff"],
+            "pumpkin": ["#ff8a1f", "#9b5cff"]}
+
+
+def easter(year):
+    """Easter Sunday (the usual calendar sum for the Gregorian calendar)."""
+    a, b, c = year % 19, year // 100, year % 100
+    d, e, f = b // 4, b % 4, (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = c // 4, c % 4
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    n = h + l - 7 * m + 114
+    return date(year, n // 31, n % 31 + 1)
+
+
+def holiday(today=None):
+    """Which holiday's lights is it? Returns a key of HOLIDAYS, or None on an ordinary day."""
+    t = today or date.today()
+    if t.month == 12:
+        return "candle"
+    if t.month == 10:
+        return "pumpkin"
+    if t.month == 2 and t.day <= 14:
+        return "heart"
+    if t.month == 3 and t.day <= 17:
+        return "shamrock"
+    if 0 <= (easter(t.year) - t).days <= 14:
+        return "egg"
+    if t.month == 7 and t.day <= 7:
+        return "star"
+    return None
+
+
+# ---- the TV's sounds, made up on the spot (no sound files to ship)
+SOUND_RATE = 22050
+
+
+def make_sound(kind):
+    """A tiny WAV as bytes: 'on' (click, thump, a swell of static), 'off' (click, falling tone, tick)
+    or 'tick' (the knob)."""
+    rnd = random.Random(5)
+    out = []
+
+    def add(seconds, fn):
+        for i in range(int(SOUND_RATE * seconds)):
+            out.append(fn(i / SOUND_RATE, i / (SOUND_RATE * seconds)))
+    click = lambda t, u: rnd.uniform(-1, 1) * (1 - u) ** 3 * 0.8
+    if kind == "tick":
+        add(0.012, click)
+    elif kind == "on":
+        add(0.02, click)
+        add(0.14, lambda t, u: math.sin(2 * math.pi * 62 * t) * (1 - u) ** 2 * 0.55)
+        add(0.35, lambda t, u: rnd.uniform(-1, 1) * math.sin(math.pi * u) ** 2 * 0.16)
+    else:
+        add(0.02, click)
+        add(0.3, lambda t, u: math.sin(2 * math.pi * (1500 * t - 2600 * t * t)) * (1 - u) ** 1.5 * 0.35)
+        add(0.012, click)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SOUND_RATE)
+        w.writeframes(b"".join(int(max(-1, min(1, v)) * 32000).to_bytes(2, "little", signed=True) for v in out))
+    return buf.getvalue()
+
+
 TV_KNOB = (1013, 454, 22)  # the COLOR knob in the photo: centre x, y and how far from it still counts
 TV_KEY = "#010101"
 TV_POWER = (896, 498, 940, 522)  # the red POWER button in the photo (clicking it turns the TV off)
@@ -56,6 +132,10 @@ def asset(name):
     return base / "assets" / name
 
 
+try:
+    import winsound
+except ImportError:
+    winsound = None
 WIN = sys.platform == "win32"
 if WIN:
     import ctypes
@@ -412,6 +492,12 @@ class Den:
         self.tv = self.tv_canvas = self.tv_stage = self.tv_photo = self.tv_art = None
         self.target = None  # the frame VICE currently lives in
         self.finder = None
+        self.today = None  # tests set this to pretend it's another day
+        self.sounds = {}
+        self.tv_shade = self.anim_job = None
+        self.tv_off = False
+        saved = self.data.setdefault("options", {})
+        self.opts = {name: tk.BooleanVar(value=saved.get(name, True)) for name in ("crt", "real_load", "sounds")}
         GAMES.mkdir(exist_ok=True)
         root.title("C64 Den")
         root.geometry("1000x560")
@@ -436,7 +522,7 @@ class Den:
         for text, cmd in (("RUN", self.run), ("BACK", self.leave_play),
                           ("POP OUT", self.toggle_tv), ("FIND GAMES", self.open_finder),
                           ("GAMES FOLDER", self.open_folder),
-                          ("REFRESH", self.scan), ("FIND VICE", self.pick_vice)):
+                          ("REFRESH", self.scan), ("FIND VICE", self.pick_vice), ("OPTIONS", self.options_menu)):
             self.buttons[text] = tk.Button(buttons, text=text, command=cmd, font=FONT, bg=LIGHT,
                                            fg=BLUE, relief="flat", padx=10)
             self.buttons[text].pack(side="left", padx=(0, 8))
@@ -469,6 +555,40 @@ class Den:
         self.list.bind("<Return>", lambda _: self.run())
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.scan()
+
+    def options_menu(self):
+        b = self.buttons["OPTIONS"]
+        menu = tk.Menu(self.root, tearoff=0, font=FONT, bg=LIGHT, fg=BLUE, activebackground=BLUE,
+                       activeforeground=LIGHT)
+        menu.add_checkbutton(label="OLD TV SCREEN LOOK (CRT)", variable=self.opts["crt"], command=self.options_changed)
+        menu.add_checkbutton(label="REAL DISK LOADING (SLOW, WITH STRIPES)", variable=self.opts["real_load"],
+                             command=self.options_changed)
+        menu.add_checkbutton(label="TV SOUNDS", variable=self.opts["sounds"], command=self.options_changed)
+        menu.add_separator()
+        menu.add_command(label="(SCREEN AND LOADING CHOICES COUNT FROM THE NEXT GAME YOU RUN)", state="disabled")
+        menu.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
+
+    def options_changed(self):
+        self.data["options"] = {k: bool(v.get()) for k, v in self.opts.items()}
+        self.save()
+
+    def vice_args(self):
+        """VICE's command-line choices for the options above."""
+        args = []
+        if self.opts["crt"].get():  # a CRT's soft glow and scan lines
+            args += ["-VICIIfilter", "1", "-VICIIcrtscanlineshade", "560", "-VICIIcrtblur", "300"]
+        if self.opts["real_load"].get():  # no warp speed: real drive, real wait, border stripes, drive noise
+            args += ["+autostart-warp", "-drive8truedrive", "-drivesound", "-drivesoundvolume", "1500"]
+        return args
+
+    def play_sound(self, kind):
+        if winsound and self.opts["sounds"].get():
+            if kind not in self.sounds:
+                self.sounds[kind] = make_sound(kind)
+            try:
+                winsound.PlaySound(self.sounds[kind], winsound.SND_MEMORY | winsound.SND_ASYNC)
+            except RuntimeError:
+                pass
 
     def label(self, parent, text):
         return tk.Label(parent, text=text, font=FONT, bg=BLUE, fg=LIGHT)
@@ -544,7 +664,7 @@ class Den:
         if not Path(vice).is_file():
             return
         try:
-            proc = subprocess.Popen([vice, "-autostart", str(GAMES / self.current)],
+            proc = subprocess.Popen([vice, *self.vice_args(), "-autostart", str(GAMES / self.current)],
                                     cwd=str(Path(vice).parent))
         except OSError as err:
             messagebox.showerror("C64 Den", f"VICE would not start:\n{err}")
@@ -552,7 +672,8 @@ class Den:
         info = self.game(self.current)
         info["last"] = datetime.now().strftime("%b %d %Y").upper()
         self.played["text"] = "LAST PLAYED: " + info["last"]
-        self.status["text"] = "LOADING..."
+        self.status["text"] = ("LOADING... THE OLD WAY. (OPTIONS TURNS THAT OFF)" if self.opts["real_load"].get()
+                               else "LOADING...")
         self.save()
         self.proc, self.hwnd, self.tries = proc, None, 0
         if WIN:
@@ -653,7 +774,7 @@ class Den:
         self.tv_keep_top = tk.BooleanVar(value=False)
         self.tv_lights, self.tv_bulbs, self.lights_job = tk.BooleanVar(value=self.lights_wanted()), [], None
         self.sprites, self.sprite_scale = {}, None
-        self.light_set = int(self.data.get("light_color", 0)) % len(LIGHT_SETS)
+        self.light_set = next((i for i, (name, _) in enumerate(LIGHT_SETS) if name == self.data.get("light_color")), 0)
         tv.bind("<FocusIn>", lambda e: self.focus_vice() if e.widget is tv else None)
         tv.protocol("WM_DELETE_WINDOW", self.pop_in)
         self.stage_note["text"] = ("PLAYING ON THE TV.\n\nDRAG THE TV TO MOVE IT.\nMOUSE WHEEL OR THE CORNER\n"
@@ -677,10 +798,12 @@ class Den:
             self.tv_geo(width, height, f"+{left}+{top}")
             tv.update()
         embed_window(self.hwnd, self.tv_stage.winfo_id())
+        self.tv_off = False
         self.layout_tv()
         self.focus_vice()
         if self.tv_lights.get():
             self.twinkle()
+        self.power_on()
 
     def make_cutout(self):
         """The TV from the photo, cropped, with everything outside its rounded body masked off."""
@@ -726,13 +849,17 @@ class Den:
             self.tv_map = (-TV_CROP[0] * w / TV_CW, -TV_CROP[1] * h / TV_CH, w / TV_CW, h / TV_CH)
         self.tv_canvas.create_window(int(gx), int(gy), anchor="nw", width=int(gw), height=int(gh),
                                      window=self.tv_stage, tags="glass")
+        if self.tv_shade:  # the power-on / power-off picture sits on top of VICE's screen
+            self.tv_canvas.create_window(int(gx), int(gy), anchor="nw", width=int(gw), height=int(gh),
+                                         window=self.tv_shade, tags="glass")
         self.draw_lights()
 
     # ---- Christmas lights: a string of bulbs around the TV's edge that twinkle. On by default in
     # December; the right-click menu turns them on or off, and the choice is remembered.
     def lights_wanted(self):
+        """On if you said so; otherwise on during a holiday (see holiday()) and off the rest of the year."""
         saved = self.data.get("lights")
-        return datetime.now().month == 12 if saved is None else bool(saved)
+        return holiday(self.today) is not None if saved is None else bool(saved)
 
     @staticmethod
     def light_path(step=4):
@@ -755,12 +882,12 @@ class Den:
                 out.append((ax + t * (bx - ax), ay + t * (by - ay), nx / u, ny / u))
         return out
 
-    def light_sprite(self, color, lit, ang):
+    def light_sprite(self, color, lit, ang, shape="candle"):
         """One little candle-shaped bulb (lit or dim) on its socket, pointing ang degrees clockwise from up.
         Drawn big and shrunk for smooth edges. The socket is at the middle of the picture so turning it
         about its middle turns the bulb about its socket."""
         scale = self.tv_map[2]
-        key = (round(scale, 2), color, lit, ang)
+        key = (round(scale, 2), color, lit, ang, shape)
         hit = self.sprites.get(key)
         if hit:
             return hit
@@ -789,9 +916,14 @@ class Den:
         d = ImageDraw.Draw(im)
         body = rgb if lit else tuple(int(v * 0.3) for v in rgb)
         core = tuple(int(v + (255 - v) * 0.7) for v in rgb)
-        d.ellipse(box(-5.5, -24, 5.5, -5), fill=body + (255,))
-        if lit:
-            d.ellipse(box(-3.2, -21, 3.2, -9), fill=core + (255,))
+        for k, fill in ((1.0, body), (0.55, core if lit else None)):
+            for kind, shape_pts in self.shape_parts(shape, k):
+                if fill is None:
+                    continue
+                if kind == "poly":
+                    d.polygon([(mid + x * u, mid + y * u) for x, y in shape_pts], fill=fill + (255,))
+                else:
+                    d.ellipse(box(*shape_pts), fill=fill + (255,))
         d.rectangle(box(-3.2, -8, 3.2, -3), fill=(38, 52, 44, 255))   # the neck
         d.rectangle(box(-4.2, -4, 4.2, 2), fill=(26, 36, 30, 255))    # the socket
         im = im.resize((n, n), Image.LANCZOS).rotate(-ang, Image.BICUBIC)
@@ -799,6 +931,32 @@ class Den:
             im = Image.alpha_composite(glow, im)
         self.sprites[key] = ImageTk.PhotoImage(im)
         return self.sprites[key]
+
+    @staticmethod
+    def shape_parts(shape, k=1.0):
+        """What a bulb looks like, in bulb units (the socket at 0,0, the bulb above it), scaled by k
+        about the middle of the bulb. A list of ('ellipse', box) and ('poly', points)."""
+        cy = -14.0
+        sc = lambda x, y: (x * k, cy + (y - cy) * k)
+        circ = lambda x, y, r: ("ellipse", (*sc(x - r, y - r), *sc(x + r, y + r)))
+        poly = lambda pts: ("poly", [sc(x, y) for x, y in pts])
+        if shape == "heart":
+            return [circ(-3.6, -17.5, 5.6), circ(3.6, -17.5, 5.6), poly([(-8.8, -15.5), (8.8, -15.5), (0, -3.5)])]
+        if shape == "shamrock":
+            return [circ(0, -21.5, 5), circ(-5, -15.5, 5), circ(5, -15.5, 5), circ(0, -15.5, 3.5),
+                    poly([(-1.3, -14), (1.3, -14), (1.0, -5), (-1.0, -5)])]
+        if shape == "star":
+            pts = []
+            for i in range(10):
+                r = 11.5 if i % 2 == 0 else 4.8
+                a = math.radians(-90 + i * 36)
+                pts.append((r * math.cos(a), cy + r * math.sin(a)))
+            return [poly(pts)]
+        if shape == "pumpkin":
+            return [("ellipse", (*sc(-9.5, -20.5), *sc(9.5, -7))), poly([(-1.6, -23), (1.6, -23), (1.2, -19.5), (-1.2, -19.5)])]
+        if shape == "egg":
+            return [("ellipse", (*sc(-6.3, -23.5), *sc(6.3, -5.5)))]
+        return [("ellipse", (*sc(-5.5, -24), *sc(5.5, -5)))]  # candle
 
     def draw_lights(self):
         """A string of little candle-shaped lights draped around the TV: a dark wire that swags between
@@ -811,7 +969,8 @@ class Den:
         ax, ay, sx, sy = self.tv_map
         if self.sprite_scale != round(sx, 2):
             self.sprites, self.sprite_scale = {}, round(sx, 2)
-        colors = LIGHT_SETS[self.light_set % len(LIGHT_SETS)][1]
+        shape = holiday(self.today) or "candle"
+        colors = LIGHT_SETS[self.light_set % len(LIGHT_SETS)][1] or HOLIDAYS[shape]
         rnd = random.Random(11)  # same layout every redraw
         path, gap = self.light_path(), 8
         base = []
@@ -830,19 +989,91 @@ class Den:
             tilt = rnd.uniform(-75, 75)
             ang = round((math.degrees(math.atan2(nx, -ny)) + tilt) / 15) * 15
             color = colors[i % len(colors)]
-            item = c.create_image(ax + x * sx, ay + y * sy, image=self.light_sprite(color, True, ang % 360),
+            item = c.create_image(ax + x * sx, ay + y * sy, image=self.light_sprite(color, True, ang % 360, shape),
                                   tags="lights")
-            self.tv_bulbs.append((item, color, ang % 360))
+            self.tv_bulbs.append((item, color, ang % 360, shape))
 
     def twinkle(self):
         """Every so often, flip a few bulbs between bright and dim, like a string with a loose bulb."""
         self.lights_job = None
         if not (self.tv and self.tv_lights.get()):
             return
-        for item, color, ang in self.tv_bulbs:
+        for item, color, ang, shape in self.tv_bulbs:
             if random.random() < 0.25:
-                self.tv_canvas.itemconfig(item, image=self.light_sprite(color, random.random() < 0.7, ang))
+                self.tv_canvas.itemconfig(item, image=self.light_sprite(color, random.random() < 0.7, ang, shape))
         self.lights_job = self.root.after(random.randint(150, 380), self.twinkle)
+
+    # ---- the TV turning on and off: a bright line, a flash of static, the picture (and the reverse)
+    def make_shade(self):
+        if not (Image and self.tv):
+            return None
+        self.tv_shade = tk.Canvas(self.tv_canvas, bg="black", highlightthickness=0)
+        self.layout_tv()
+        self.tv.update_idletasks()
+        w, h = self.tv_shade.winfo_width(), self.tv_shade.winfo_height()
+        return (w, h) if w > 50 and h > 50 else None
+
+    def end_shade(self):
+        shade, self.tv_shade = self.tv_shade, None
+        if self.tv:
+            self.layout_tv()
+        if shade:
+            shade.destroy()
+
+    def noise(self, w, h):
+        img = Image.frombytes("L", (64, 48), os.urandom(64 * 48)).resize((w, h), Image.NEAREST)
+        self.noise_img = ImageTk.PhotoImage(img)
+        self.tv_shade.delete("all")
+        self.tv_shade.create_image(0, 0, image=self.noise_img, anchor="nw")
+
+    def bar(self, w, h, bw, bh, fill="white"):
+        sh = self.tv_shade
+        sh.delete("all")
+        if bw >= 1 and bh >= 1:
+            sh.create_rectangle(w / 2 - bw / 2, h / 2 - bh / 2, w / 2 + bw / 2, h / 2 + bh / 2, fill=fill, outline="")
+
+    def play_frames(self, frames, done):
+        def step(i):
+            self.anim_job = None
+            if not (self.tv and self.tv_shade):
+                return
+            if i == len(frames):
+                done()
+                return
+            delay, fn = frames[i]
+            fn()
+            self.anim_job = self.root.after(delay, lambda: step(i + 1))
+        step(0)
+
+    def power_on(self):
+        size = self.make_shade()
+        if not size:
+            self.end_shade()
+            return
+        w, h = size
+        self.play_sound("on")
+        f = [(40, lambda: self.tv_shade.delete("all"))]
+        f += [(28, lambda k=k: self.bar(w, h, w * k / 5, 3)) for k in range(1, 6)]
+        f += [(28, lambda k=k: self.bar(w, h, w, max(3, h * k / 6), "#e8e8ff")) for k in range(1, 7)]
+        f += [(55, lambda: self.noise(w, h)) for _ in range(3)]
+        self.play_frames(f, self.end_shade)
+
+    def power_off(self):
+        """The red POWER button: static, the picture collapses to a line, the line to a dot, then the TV closes."""
+        if self.tv_off:
+            return
+        self.tv_off = True
+        size = self.make_shade()
+        if not size:
+            self.pop_in()
+            return
+        w, h = size
+        self.play_sound("off")
+        f = [(50, lambda: self.noise(w, h)) for _ in range(2)]
+        f += [(26, lambda k=k: self.bar(w, h, w, max(3, h * k / 6), "#e8e8ff")) for k in range(5, -1, -1)]
+        f += [(26, lambda k=k: self.bar(w, h, w * k / 5, 3)) for k in range(4, 0, -1)]
+        f += [(60, lambda: self.bar(w, h, 6, 6)), (70, lambda: self.bar(w, h, 3, 3, "#808080"))]
+        self.play_frames(f, self.pop_in)
 
     def on_knob(self, event):
         """Is the mouse on the COLOR knob?"""
@@ -853,8 +1084,9 @@ class Den:
         return math.hypot(event.x - (ax + kx * sx), event.y - (ay + ky * sy)) <= kr * sx
 
     def next_light_color(self):
+        self.play_sound("tick")
         self.light_set = (self.light_set + 1) % len(LIGHT_SETS)
-        self.data["light_color"] = self.light_set
+        self.data["light_color"] = LIGHT_SETS[self.light_set][0]
         if not self.tv_lights.get():
             self.tv_lights.set(True)
             self.data["lights"] = True
@@ -906,8 +1138,8 @@ class Den:
         if self.on_knob(event):  # the COLOR knob changes the colour of the lights
             self.next_light_color()
             return
-        if self.on_power(event):  # power off: the TV closes and the game goes back into the Den
-            self.pop_in()
+        if self.on_power(event):  # power off: the TV winks out, then closes; the game goes back into the Den
+            self.power_off()
             return
         self.tv_drag = ("size" if self.in_grip(event) else "move",
                         event.x_root, event.y_root, self.tv.winfo_x(), self.tv.winfo_y(), self.tv.winfo_width())
@@ -986,6 +1218,11 @@ class Den:
 
     def close_tv(self):
         """Throw the TV window away. Caller must already have moved VICE out of it."""
+        if self.anim_job:
+            self.root.after_cancel(self.anim_job)
+            self.anim_job = None
+        self.tv_shade = None
+        self.tv_off = False
         if getattr(self, "lights_job", None):
             self.root.after_cancel(self.lights_job)
             self.lights_job = None

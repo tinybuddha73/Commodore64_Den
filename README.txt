@@ -32,3 +32,11 @@ Type in the WHERE I LEFT OFF box to keep notes. They save on their own.
 Notes are not a game save. They're your map and your reminders.
 
 VICE is free software under the GPL. Its license is in the VICE folder (COPYING).
+
+HOLIDAY LIGHTS AND OLD-TV FEELING
+The TV wears twinkling lights on holidays (hearts in early February,
+shamrocks to St. Patrick's Day, Easter eggs before Easter, stars in early
+July, pumpkins in October, warm white bulbs in December). Click the TV's
+COLOR knob to change their color. The OPTIONS button turns the old-TV screen
+look, real (slow) disk loading with the border stripes, and the TV sounds on
+or off. Screen and loading choices count from the next game you run.

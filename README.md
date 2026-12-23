@@ -55,7 +55,19 @@ Click **POP OUT** while a game is running.
 | Right-click the frame | Menu: pop in, full screen, bigger, smaller, keep on top, next light color, twinkle lights |
 | Click the red **POWER** button | Turn the TV off and put the game back in the Den (the game keeps running) |
 
-In December the TV wears a string of twinkling warm-white lights, like the ones around the family set. Click the TV's COLOR knob to change their color (warm white, multicolor, red, green, blue), and turn them off or on from the right-click menu (TWINKLE LIGHTS); your choice is remembered, and the rest of the year they're off unless you turn them on.
+The TV wears holiday lights on the right days, and they twinkle: hearts in early February, shamrocks to St. Patrick's Day, Easter eggs in the two weeks before Easter, stars in early July, pumpkins in October, and the little warm-white bulbs in December. Click the TV's COLOR knob to change their color (holiday colors, warm white, multicolor, red, green, blue), and turn them off or on from the right-click menu (TWINKLE LIGHTS). Your choice is remembered; on an ordinary day they're off until you turn them on.
+
+The TV also switches on like the old ones did: a bright line, a flash of static, then the picture, with a click and a thump. The red POWER button winks it out the same way in reverse.
+
+### Options
+
+The OPTIONS button has three switches, all on by default:
+
+- **Old TV screen look (CRT):** soft scan lines and glow, like a real tube.
+- **Real disk loading:** no fast-forward. You watch the blue READY. screen, the LOAD command, the border stripes and the drive noise, and you wait, like in 1985. Turn it off if you'd rather jump straight in.
+- **TV sounds:** the click and hum when the TV turns on and off.
+
+The screen and loading choices count from the next game you run.
 
 The game's own keyboard input works in the TV, in full screen, and everywhere in between.
 
