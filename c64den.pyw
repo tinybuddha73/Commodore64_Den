@@ -29,7 +29,7 @@ BLUE, LIGHT, FONT = "#40318D", "#A5A5FF", ("Courier New", 12, "bold")
 
 
 try:
-    from PIL import Image, ImageDraw, ImageTk
+    from PIL import Image, ImageDraw, ImageFilter, ImageTk
 except ImportError:  # the TV frame is optional; without Pillow the TV window is plain black
     Image = ImageTk = None
 
@@ -41,7 +41,11 @@ TV_RATIO = 1152 / 864
 TV_CROP = (46, 52, 1106, 812)  # the body plus a margin for the lights to hang in
 TV_BODY = (88, 94, 1064, 770)
 TV_RADIUS = 42
-LIGHT_ON, LIGHT_DIM, LIGHT_HALO = "#fff2c4", "#6e5c3a", "#6f5a2a"  # warm white mini lights
+# The light colours the TV's COLOR knob cycles through (the bulbs take these in turn).
+LIGHT_SETS = [("WARM WHITE", ["#ffcf7a"]),
+              ("MULTICOLOR", ["#ff3b30", "#2fd24f", "#3d7bff", "#ffd028", "#ff8a1f"]),
+              ("RED", ["#ff3030"]), ("GREEN", ["#31d64e"]), ("BLUE", ["#4a82ff"])]
+TV_KNOB = (1013, 454, 22)  # the COLOR knob in the photo: centre x, y and how far from it still counts
 TV_KEY = "#010101"
 TV_POWER = (896, 498, 940, 522)  # the red POWER button in the photo (clicking it turns the TV off)
 TV_CW, TV_CH = TV_CROP[2] - TV_CROP[0], TV_CROP[3] - TV_CROP[1]
@@ -648,10 +652,12 @@ class Den:
         c.bind("<Button-3>", self.tv_menu)
         self.tv_keep_top = tk.BooleanVar(value=False)
         self.tv_lights, self.tv_bulbs, self.lights_job = tk.BooleanVar(value=self.lights_wanted()), [], None
+        self.sprites, self.sprite_scale = {}, None
+        self.light_set = int(self.data.get("light_color", 0)) % len(LIGHT_SETS)
         tv.bind("<FocusIn>", lambda e: self.focus_vice() if e.widget is tv else None)
         tv.protocol("WM_DELETE_WINDOW", self.pop_in)
         self.stage_note["text"] = ("PLAYING ON THE TV.\n\nDRAG THE TV TO MOVE IT.\nMOUSE WHEEL OR THE CORNER\n"
-                                   "RESIZES IT. RIGHT-CLICK FOR MORE.\n\nCLICK THE TV'S RED POWER BUTTON,\nOR POP IN, TO BRING IT BACK.")
+                                   "RESIZES IT. RIGHT-CLICK FOR MORE.\n\nCLICK THE COLOR KNOB TO CHANGE\nTHE LIGHTS. CLICK THE RED POWER BUTTON,\nOR POP IN, TO BRING IT BACK.")
         self.stage_note.place(relx=0.5, rely=0.5, anchor="center")
         self.buttons["POP OUT"]["text"] = "POP IN"
         self.target = self.tv_stage
@@ -749,48 +755,102 @@ class Den:
                 out.append((ax + t * (bx - ax), ay + t * (by - ay), nx / u, ny / u))
         return out
 
+    def light_sprite(self, color, lit, ang):
+        """One little candle-shaped bulb (lit or dim) on its socket, pointing ang degrees clockwise from up.
+        Drawn big and shrunk for smooth edges. The socket is at the middle of the picture so turning it
+        about its middle turns the bulb about its socket."""
+        scale = self.tv_map[2]
+        key = (round(scale, 2), color, lit, ang)
+        hit = self.sprites.get(key)
+        if hit:
+            return hit
+        SS, half = 4, 36
+        n = max(10, int(2 * half * scale))
+        N, u = n * SS, n * SS / (2 * half)
+        mid = N / 2
+
+        def box(x0, y0, x1, y1):
+            return (mid + x0 * u, mid + y0 * u, mid + x1 * u, mid + y1 * u)
+        rgb = tuple(int(color[i:i + 2], 16) for i in (1, 3, 5))
+        im = Image.new("RGBA", (N, N), (0, 0, 0, 0))
+        if lit:
+            glow = Image.new("RGBA", (N, N), (0, 0, 0, 0))
+            ImageDraw.Draw(glow).ellipse(box(-13, -27, 13, -1), fill=rgb + (200,))
+            im = Image.alpha_composite(im, glow.filter(ImageFilter.GaussianBlur(5 * u)))
+        d = ImageDraw.Draw(im)
+        body = rgb if lit else tuple(int(v * 0.3) for v in rgb)
+        core = tuple(int(v + (255 - v) * 0.7) for v in rgb)
+        d.ellipse(box(-5.5, -24, 5.5, -5), fill=body + (255,))
+        if lit:
+            d.ellipse(box(-3.2, -21, 3.2, -9), fill=core + (255,))
+        d.rectangle(box(-3.2, -8, 3.2, -3), fill=(38, 52, 44, 255))   # the neck
+        d.rectangle(box(-4.2, -4, 4.2, 2), fill=(26, 36, 30, 255))    # the socket
+        im = im.resize((n, n), Image.LANCZOS).rotate(-ang, Image.BICUBIC)
+        self.sprites[key] = ImageTk.PhotoImage(im)
+        return self.sprites[key]
+
     def draw_lights(self):
-        """A string of little warm-white lights draped around the TV: a thin dark wire that scallops
-        between bulbs, and a bulb every so often hanging off it at a slightly different angle."""
+        """A string of little candle-shaped lights draped around the TV: a dark wire that swags between
+        bulbs, and bulbs hanging off it at all sorts of angles, most pointing outward."""
         c = self.tv_canvas
         c.delete("lights")
         self.tv_bulbs = []
-        if not (self.tv_lights.get() and self.tv_map):
+        if not (Image and self.tv_lights.get() and self.tv_map):
             return
         ax, ay, sx, sy = self.tv_map
-        rnd = random.Random(7)  # same layout every redraw
-        path, gap = self.light_path(), 9  # a bulb every 9 points (about 36 photo pixels)
-        flat = []
-        for i, (x, y, nx, ny) in enumerate(path):
-            sag = 7 * abs(math.sin(math.pi * (i % gap) / gap))  # the wire droops between bulbs
-            flat += [ax + (x + nx * (2 + sag)) * sx, ay + (y + ny * (2 + sag)) * sy]
-        c.create_line(*flat, fill="#1b261f", width=max(1, round(2.2 * sx)), tags="lights")
+        if self.sprite_scale != round(sx, 2):
+            self.sprites, self.sprite_scale = {}, round(sx, 2)
+        colors = LIGHT_SETS[self.light_set % len(LIGHT_SETS)][1]
+        rnd = random.Random(11)  # same layout every redraw
+        path, gap = self.light_path(), 8
+        base = []
         for i in range(0, len(path), gap):
             x, y, nx, ny = path[i]
-            tilt = math.radians(rnd.uniform(-60, 60))
-            dx, dy = nx * math.cos(tilt) - ny * math.sin(tilt), nx * math.sin(tilt) + ny * math.cos(tilt)
-            bx, by = x + nx * 2, y + ny * 2  # where the bulb is clipped to the wire
-            sock = (ax + bx * sx, ay + by * sy, ax + (bx + dx * 9) * sx, ay + (by + dy * 9) * sy)
-            c.create_line(*sock, fill="#1b261f", width=max(2, round(5 * sx)), tags="lights")
-            tip = (ax + (bx + dx * 21) * sx, ay + (by + dy * 21) * sy)
-            halo = c.create_oval(tip[0] - 10 * sx, tip[1] - 10 * sx, tip[0] + 10 * sx, tip[1] + 10 * sx,
-                                 fill=LIGHT_HALO, outline="", tags="lights")
-            bulb = c.create_line(sock[2], sock[3], *tip, fill=LIGHT_ON, width=max(3, round(6 * sx)),
-                                 capstyle="round", tags="lights")
-            self.tv_bulbs.append((halo, bulb))
+            off = rnd.uniform(3, 14)
+            base.append((x + nx * off, y + ny * off, nx, ny))
+        wire = []
+        for i, (x, y, nx, ny) in enumerate(base):
+            x2, y2, nx2, ny2 = base[(i + 1) % len(base)]
+            wire += [(x, y), ((x + x2) / 2 + (nx + nx2) * 4, (y + y2) / 2 + (ny + ny2) * 4)]
+        wire.append(wire[0])
+        flat = [v for x, y in wire for v in (ax + x * sx, ay + y * sy)]
+        c.create_line(*flat, fill="#16201a", width=max(1, round(2.6 * sx)), smooth=True, tags="lights")
+        for i, (x, y, nx, ny) in enumerate(base):
+            tilt = rnd.uniform(-75, 75)
+            ang = round((math.degrees(math.atan2(nx, -ny)) + tilt) / 15) * 15
+            color = colors[i % len(colors)]
+            item = c.create_image(ax + x * sx, ay + y * sy, image=self.light_sprite(color, True, ang % 360),
+                                  tags="lights")
+            self.tv_bulbs.append((item, color, ang % 360))
 
     def twinkle(self):
         """Every so often, flip a few bulbs between bright and dim, like a string with a loose bulb."""
         self.lights_job = None
         if not (self.tv and self.tv_lights.get()):
             return
-        c = self.tv_canvas
-        for halo, bulb in self.tv_bulbs:
+        for item, color, ang in self.tv_bulbs:
             if random.random() < 0.25:
-                bright = random.random() < 0.7
-                c.itemconfig(bulb, fill=LIGHT_ON if bright else LIGHT_DIM)
-                c.itemconfig(halo, state="normal" if bright else "hidden")
+                self.tv_canvas.itemconfig(item, image=self.light_sprite(color, random.random() < 0.7, ang))
         self.lights_job = self.root.after(random.randint(150, 380), self.twinkle)
+
+    def on_knob(self, event):
+        """Is the mouse on the COLOR knob?"""
+        if not self.tv_map:
+            return False
+        ax, ay, sx, sy = self.tv_map
+        kx, ky, kr = TV_KNOB
+        return math.hypot(event.x - (ax + kx * sx), event.y - (ay + ky * sy)) <= kr * sx
+
+    def next_light_color(self):
+        self.light_set = (self.light_set + 1) % len(LIGHT_SETS)
+        self.data["light_color"] = self.light_set
+        if not self.tv_lights.get():
+            self.tv_lights.set(True)
+            self.data["lights"] = True
+        self.save()
+        self.draw_lights()
+        if not self.lights_job:
+            self.twinkle()
 
     def toggle_lights(self):
         self.data["lights"] = bool(self.tv_lights.get())
@@ -832,6 +892,9 @@ class Den:
         return ax + x0 * sx <= event.x <= ax + x1 * sx and ay + y0 * sy <= event.y <= ay + y1 * sy
 
     def tv_press(self, event):
+        if self.on_knob(event):  # the COLOR knob changes the colour of the lights
+            self.next_light_color()
+            return
         if self.on_power(event):  # power off: the TV closes and the game goes back into the Den
             self.pop_in()
             return
@@ -848,7 +911,7 @@ class Den:
             self.tv_set_width(w0 + (event.x_root - x0))
 
     def tv_hover(self, event):
-        self.tv_canvas.config(cursor="hand2" if self.on_power(event)
+        self.tv_canvas.config(cursor="hand2" if self.on_power(event) or self.on_knob(event)
                               else "size_nw_se" if self.in_grip(event) else "fleur")
 
     def tv_geo(self, w, h, pos=""):
@@ -873,6 +936,7 @@ class Den:
             menu.add_command(label="BIGGER", command=lambda: self.tv_scale(1.25))
             menu.add_command(label="SMALLER", command=lambda: self.tv_scale(0.8))
         menu.add_checkbutton(label="KEEP ON TOP", variable=self.tv_keep_top, command=self.tv_top)
+        menu.add_command(label="NEXT LIGHT COLOR", command=self.next_light_color)
         menu.add_checkbutton(label="TWINKLE LIGHTS", variable=self.tv_lights, command=self.toggle_lights)
         menu.tk_popup(event.x_root, event.y_root)
 

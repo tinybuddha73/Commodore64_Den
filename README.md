@@ -52,10 +52,10 @@ Click **POP OUT** while a game is running.
 | Drag the TV's frame | Move it (to another monitor, even) |
 | Mouse wheel over the frame, or drag the bottom-right corner | Resize it. The shape stays fixed |
 | Double-click the frame | Full screen on whichever monitor it's on. Double-click again to go back |
-| Right-click the frame | Menu: pop in, full screen, bigger, smaller, keep on top, twinkle lights |
+| Right-click the frame | Menu: pop in, full screen, bigger, smaller, keep on top, next light color, twinkle lights |
 | Click the red **POWER** button | Turn the TV off and put the game back in the Den (the game keeps running) |
 
-In December the TV wears a string of twinkling warm-white lights, like the ones around the family set. Turn them off or on any time from the right-click menu (TWINKLE LIGHTS); your choice is remembered, and the rest of the year they're off unless you turn them on.
+In December the TV wears a string of twinkling warm-white lights, like the ones around the family set. Click the TV's COLOR knob to change their color (warm white, multicolor, red, green, blue), and turn them off or on from the right-click menu (TWINKLE LIGHTS); your choice is remembered, and the rest of the year they're off unless you turn them on.
 
 The game's own keyboard input works in the TV, in full screen, and everywhere in between.
 
