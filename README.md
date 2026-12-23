@@ -87,6 +87,7 @@ HELP > PROGRAMMING has a one-page cheat sheet, and OPTIONS > OPEN THE PROGRAMS F
 
 Click **FIND GAMES**, type a name, and press **SEARCH** (or just press it to see the most popular games). Click a game to put a check in the box, then **DOWNLOAD**.
 
+- Titles with adult words in them are hidden. It goes by the title only, so it's a blunt filter: it can miss some, and may hide an odd harmless one.
 - Up to **3 games** can be checked at a time, and results come **10 to a page**, so it never hammers anything.
 - Files download **one at a time** with a progress bar. Files bigger than 25 MB are skipped.
 - Each game goes into its own folder under `games/` and shows up in your list.

@@ -221,6 +221,10 @@ press DOWNLOAD. It shows up in your list when it's done.
 MY DOWNLOADS lists everything you got before, so you can get a
 game again if you deleted its files.
 
+The search hides titles with adult words in them. It goes by the
+title only, so it's a blunt filter: it can miss some, and it may
+hide an odd harmless one.
+
 Only download games you own a license for, or that were released
 for free. Many titles in the archive are still under copyright.
 What you download is your responsibility, and archive.org's own
@@ -463,12 +467,20 @@ def http_open(url):
     return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=30)
 
 
+# Find Games hides adult titles. The archive's C64 library has some, and there's no flag for them,
+# so this is a word list on the title. It's a blunt filter: it can miss some and may hide an odd good game.
+ADULT_WORDS = ("sex", "sexy", "porn", "porno", "erotic", "erotica", "nude", "nudes", "adult", "adults",
+               "xxx", "playboy", "penthouse", "playgirl", "hardcore", "nympho", "topless", "hentai")
+ADULT_FILTER = " AND NOT (title:(" + " OR ".join(ADULT_WORDS) + ') OR title:"strip poker")'
+
+
 def ia_search(words, page):
     """Return (total, [(identifier, title)]) for C64 software on archive.org, most popular first."""
     terms = [t for t in (re.sub(r"[^A-Za-z0-9]", "", w) for w in words.split()) if t]
     q = "mediatype:software AND collection:softwarelibrary_c64"
     if terms:
         q += " AND title:(" + " AND ".join(terms) + ")"
+    q += ADULT_FILTER
     params = urllib.parse.urlencode([("q", q), ("fl[]", "identifier"), ("fl[]", "title"),
                                      ("rows", PAGE), ("page", page),
                                      ("sort[]", "downloads desc"), ("output", "json")])
