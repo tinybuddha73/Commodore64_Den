@@ -1,6 +1,7 @@
 name: Build Windows exe
 
 # Run it from the Actions tab: "Build Windows exe" > "Run workflow".
+# The VICE download is checked against a pinned SHA-256 (change VICE_SHA256 with the version).
 # Each run publishes a release (C64Den.zip with the exe, VICE and the TV picture),
 # then deletes every release except the newest two: the current one and one previous.
 on:
@@ -12,6 +13,7 @@ permissions:
 env:
   VICE_VERSION: "3.10"
   VICE_URL: https://github.com/VICE-Team/svn-mirror/releases/download/3.10.0/SDL2VICE-3.10-win64.zip
+  VICE_SHA256: "DFA7E0223EA1357BAE988B5C88B332C3B8F80DC3C7A2B51233F50BAB5263DCA5"  # checked on every build
 
 jobs:
   build:
@@ -24,7 +26,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install build tools
-        run: pip install pyinstaller pillow
+        run: pip install pyinstaller==6.20.0 pillow==12.2.0  # the versions this was tested with
 
       - name: Build C64Den.exe
         run: python -m PyInstaller --onefile --windowed --name C64Den --add-data "assets;assets" c64den.pyw
@@ -33,6 +35,8 @@ jobs:
         shell: pwsh
         run: |
           Invoke-WebRequest -Uri $env:VICE_URL -OutFile vice.zip
+          $hash = (Get-FileHash vice.zip -Algorithm SHA256).Hash
+          if ($hash -ne $env:VICE_SHA256) { throw "VICE download hash mismatch: $hash" }
           Expand-Archive vice.zip vice_x
           if (-not (Test-Path "vice_x\SDL2VICE-3.10-win64\x64sc.exe")) { throw "x64sc.exe not found in the VICE download" }
 

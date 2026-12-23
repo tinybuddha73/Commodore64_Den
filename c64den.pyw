@@ -277,7 +277,7 @@ books, and graphics and sound books.
 
   FIND BOOKS     search by topic: sprite, sid, assembly, basic
   READ ONLINE    opens the book in your browser
-  DOWNLOAD       saves it in the books folder and opens it
+  DOWNLOAD       saves it in the books folder and shows it there
   MY BOOKS       opens the books folder
 
 The ASK THE WEB buttons send whatever you typed to C64-Wiki,
@@ -971,10 +971,12 @@ class CodingHelp:
     def on_done(self, dest):
         self.busy = False
         self.set_bar(1)
-        self.status["text"] = "GOT IT. OPENING " + dest.name.upper()[:40]
+        self.status["text"] = "SAVED IN THE BOOKS FOLDER. DOUBLE-CLICK IT TO READ."
         self.draw()
-        if hasattr(os, "startfile"):
-            os.startfile(dest)
+        # Show the file in its folder rather than opening it for you: it came from the internet,
+        # so you choose when to open it.
+        if WIN:
+            subprocess.Popen(["explorer", "/select," + str(dest)])
 
 
 class Den:
@@ -1274,7 +1276,7 @@ class Den:
             if basic:  # drive 8 is the programs folder: SAVE"NAME",8 makes a file in it
                 cmd = [vice, *self.vice_args(basic=True), "-busdevice8", "-devicebackend8", "1",
                        "-fs8", str(PROGRAMS), "+drive8truedrive"]
-                if load:
+                if load and not any(c in load for c in '"\r\n'):  # a name that could type extra keys is ignored
                     cmd += ["-keybuf", f'load"{load.lower()}",8\nrun\n']
             else:
                 cmd = [vice, *self.vice_args(), "-autostart", str(GAMES / self.current)]

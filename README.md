@@ -83,7 +83,7 @@ Click **FIND GAMES**, type a name, and press **SEARCH** (or just press it to see
 
 ![Coding help](docs/screen-coding.png)
 
-Stuck? Click **CODING HELP**. It searches the Internet Archive's C64 books and manuals (the Programmer's Reference Guide, assembly books, graphics and sound books and more). Pick one and press **READ ONLINE** to open it in your browser, or **DOWNLOAD** to keep a copy in the `books` folder and open it.
+Stuck? Click **CODING HELP**. It searches the Internet Archive's C64 books and manuals (the Programmer's Reference Guide, assembly books, graphics and sound books and more). Pick one and press **READ ONLINE** to open it in your browser, or **DOWNLOAD** to keep a copy in the `books` folder (it shows you the file there; you open it yourself).
 
 The **ASK THE WEB** buttons take whatever you typed to C64-Wiki, Codebase64, a full-text search *inside* the archive's books, or a general web search, all in your normal browser. Only get books you're comfortable having; the archive hosts scans of out-of-print titles.
 
