@@ -41,3 +41,13 @@ July, pumpkins in October, warm white bulbs in December). Click the TV's
 COLOR knob to change their color. The OPTIONS button turns the old-TV screen
 look, real (slow) disk speed with the border stripes (off by default), and
 the quiet TV sounds on or off. Screen and loading choices count from the next game you run.
+
+PROGRAM IT YOURSELF
+Click PROGRAM for the blue READY. screen of a real C64. Click the screen once,
+then type BASIC (10 PRINT "HELLO", 20 GOTO 10, RUN). SAVE"MYGAME",8 saves a
+file called mygame in the programs folder next to this app. LOAD"MYGAME",8
+loads it; LOAD"$",8 then LIST shows what you have. Your programs also show
+in the game list as MY: NAME. OPTIONS has a how-to page and the lights:
+TV LIGHTS > ALWAYS ON turns the holiday lights on any day of the year, and
+LIGHT STYLE picks the bulb shape.
+

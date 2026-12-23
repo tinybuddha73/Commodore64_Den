@@ -55,9 +55,21 @@ Click **POP OUT** while a game is running.
 | Right-click the frame | Menu: pop in, full screen, bigger, smaller, keep on top, next light color, twinkle lights |
 | Click the red **POWER** button | Turn the TV off and put the game back in the Den (the game keeps running) |
 
-The TV wears holiday lights on the right days, and they twinkle: hearts in early February, shamrocks to St. Patrick's Day, Easter eggs in the two weeks before Easter, stars in early July, pumpkins in October, and the little warm-white bulbs in December. Click the TV's COLOR knob to change their color (holiday colors, warm white, multicolor, red, green, blue), and turn them off or on from the right-click menu (TWINKLE LIGHTS). Your choice is remembered; on an ordinary day they're off until you turn them on.
+The TV wears holiday lights on the right days, and they twinkle: hearts in early February, shamrocks to St. Patrick's Day, Easter eggs in the two weeks before Easter, stars in early July, pumpkins in October, and the little warm-white bulbs in December. Click the TV's COLOR knob to change their color (holiday colors, warm white, multicolor, red, green, blue), and turn them off or on from the right-click menu (TWINKLE LIGHTS). Your choice is remembered; on an ordinary day they're off until you turn them on. Prefer them all year? OPTIONS > TV LIGHTS > ALWAYS ON turns them on any day, and OPTIONS > LIGHT STYLE picks hearts, shamrocks, eggs, stars, pumpkins or Christmas bulbs whatever the date.
 
 The TV also switches on like the old ones did: a bright line, a flash of static, then the picture, with a click and a thump. The red POWER button winks it out the same way in reverse.
+
+### Program it yourself
+
+Click **PROGRAM** and you get the blue READY. screen of a real C64 in the Den (or on the TV). Click the screen once, then type BASIC like it's 1985:
+
+```
+10 PRINT "HELLO"
+20 GOTO 10
+RUN
+```
+
+Save your work with `SAVE"MYGAME",8`. That makes a plain file called `mygame` in the `programs` folder next to the app (the C64 doesn't add `.prg`), so your programs are just files you can back up, copy or share. `LOAD"MYGAME",8` brings one back, and `LOAD"$",8` then `LIST` shows everything you've saved. Your programs also appear in the game list as **MY: NAME**; double-click one to load and run it. A sample called HELLO is there to start with. OPTIONS > HOW TO PROGRAM THE C64 has a one-page cheat sheet, and OPTIONS > OPEN THE PROGRAMS FOLDER opens the folder.
 
 ### Options
 

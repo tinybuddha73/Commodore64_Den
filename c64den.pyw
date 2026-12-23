@@ -25,6 +25,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = Path(__file__).resolve().parent
 GAMES = HERE / "games"
+PROGRAMS = HERE / "programs"  # where the programs you write on the C64 are saved (drive 8 is this folder)
 DATA = HERE / "den_data.json"
 TYPES = {".d64", ".d71", ".d81", ".g64", ".t64", ".tap", ".prg", ".crt"}
 BLUE, LIGHT, FONT = "#40318D", "#A5A5FF", ("Courier New", 12, "bold")
@@ -135,6 +136,50 @@ TV_KNOB = (1013, 454, 22)  # the COLOR knob in the photo: centre x, y and how fa
 TV_KEY = "#010101"
 TV_POWER = (896, 498, 940, 522)  # the red POWER button in the photo (clicking it turns the TV off)
 TV_CW, TV_CH = TV_CROP[2] - TV_CROP[0], TV_CROP[3] - TV_CROP[1]
+
+
+def sample_prg():
+    """A tiny tokenized BASIC program (what the C64 keeps in memory), so there is something to LOAD on day one:
+    10 PRINT CHR$(147);"HELLO FROM MY C64 DEN"
+    20 FOR I=0 TO 15:POKE 53280,I:FOR J=1 TO 150:NEXT J,I
+    30 GOTO 20"""
+    lines = [(10, b'\x99\xc7(147);"HELLO FROM MY C64 DEN"'),
+             (20, b"\x81I\xb20\xa415:\x9753280,I:\x81J\xb21\xa4150:\x82J,I"),
+             (30, b"\x8920")]
+    out, addr = bytearray(b"\x01\x08"), 0x0801
+    for number, text in lines:
+        addr += 5 + len(text)
+        out += addr.to_bytes(2, "little") + number.to_bytes(2, "little") + text + b"\x00"
+    return bytes(out + b"\x00\x00")
+
+
+HELP_TEXT = """PROGRAMMING THE C64, THE OLD WAY
+
+Click PROGRAM. You get the blue READY. screen.
+Click the screen once, then just type.
+
+  10 PRINT "HELLO"
+  20 GOTO 10
+  RUN          start it     (Esc is the RUN/STOP key)
+  LIST         show your program
+  NEW          wipe it and start over
+
+SAVE YOUR WORK (it becomes a file in the PROGRAMS folder):
+  SAVE"MYGAME",8        makes a file called mygame in the
+                        PROGRAMS folder (the C64 adds no .prg)
+  SAVE"@0:MYGAME",8     saves over an older one
+LOAD IT BACK:
+  LOAD"MYGAME",8        then type RUN
+SEE WHAT YOU HAVE SAVED:
+  LOAD"$",8             then type LIST
+  (the sample program is called HELLO)
+
+Your saved programs also show up in the game list
+as MY: NAME, so you can run one with a double-click.
+
+KEYS: Esc = RUN/STOP, Home = HOME, Backspace = DEL,
+F1 to F8 are the C64's function keys.
+F12 opens VICE's own menu."""
 
 
 def asset(name):
@@ -517,8 +562,16 @@ class Den:
         saved = self.data.setdefault("options", {})
         self.opts = {name: tk.BooleanVar(value=saved.get(name, name != "real_load")) for name in ("crt", "real_load", "sounds")}
         GAMES.mkdir(exist_ok=True)
+        first_time = not PROGRAMS.exists()
+        PROGRAMS.mkdir(exist_ok=True)
+        if first_time:
+            (PROGRAMS / "hello").write_bytes(sample_prg())  # the C64 saves files with no extension
+        self.basic = False  # True while the C64 is running for programming, not a game
+        self.lights_mode = tk.StringVar(value={None: "auto", True: "on", False: "off"}[
+            self.data.get("lights") if isinstance(self.data.get("lights"), bool) else None])
+        self.light_style = tk.StringVar(value=self.data.get("light_style", "auto"))
         root.title("C64 Den")
-        root.geometry("1000x560")
+        root.geometry("1120x560")
         root.configure(bg=LIGHT, padx=18, pady=18)
         screen = tk.Frame(root, bg=BLUE, padx=14, pady=10)
         screen.pack(fill="both", expand=True)
@@ -537,7 +590,7 @@ class Den:
         buttons = tk.Frame(screen, bg=BLUE)
         buttons.pack(side="bottom", fill="x", pady=(8, 0))
         self.buttons = {}
-        for text, cmd in (("RUN", self.run), ("BACK", self.leave_play),
+        for text, cmd in (("RUN", self.run), ("PROGRAM", lambda: self.run(basic=True)), ("BACK", self.leave_play),
                           ("POP OUT", self.toggle_tv), ("FIND GAMES", self.open_finder),
                           ("GAMES FOLDER", self.open_folder),
                           ("REFRESH", self.scan), ("FIND VICE", self.pick_vice), ("OPTIONS", self.options_menu)):
@@ -583,19 +636,77 @@ class Den:
                              command=self.options_changed)
         menu.add_checkbutton(label="TV SOUNDS", variable=self.opts["sounds"], command=self.options_changed)
         menu.add_separator()
+        lights = tk.Menu(menu, tearoff=0, font=FONT, bg=LIGHT, fg=BLUE, activebackground=BLUE, activeforeground=LIGHT)
+        for label, value in (("ONLY ON HOLIDAYS", "auto"), ("ALWAYS ON (ANY DAY OF THE YEAR)", "on"), ("OFF", "off")):
+            lights.add_radiobutton(label=label, variable=self.lights_mode, value=value, command=self.set_lights_mode)
+        menu.add_cascade(label="TV LIGHTS", menu=lights)
+        menu.add_cascade(label="LIGHT STYLE", menu=self.light_style_menu(menu))
+        menu.add_separator()
+        menu.add_command(label="HOW TO PROGRAM THE C64...", command=self.show_help)
+        menu.add_command(label="OPEN THE PROGRAMS FOLDER", command=self.open_programs)
+        menu.add_separator()
         menu.add_command(label="(SCREEN AND LOADING CHOICES COUNT FROM THE NEXT GAME YOU RUN)", state="disabled")
         menu.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
+
+    def light_style_menu(self, parent):
+        sub = tk.Menu(parent, tearoff=0, font=FONT, bg=LIGHT, fg=BLUE, activebackground=BLUE, activeforeground=LIGHT)
+        for label, value in (("BY THE DATE", "auto"), ("CHRISTMAS BULBS", "candle"), ("HEARTS", "heart"),
+                             ("SHAMROCKS", "shamrock"), ("EASTER EGGS", "egg"), ("STARS", "star"),
+                             ("PUMPKINS", "pumpkin")):
+            sub.add_radiobutton(label=label, variable=self.light_style, value=value, command=self.set_light_style)
+        return sub
+
+    def set_lights_mode(self):
+        """TV lights: only on holidays (auto), always on, or off. Takes effect at once if the TV is out."""
+        mode = self.lights_mode.get()
+        if mode == "auto":
+            self.data.pop("lights", None)
+        else:
+            self.data["lights"] = mode == "on"
+        self.save()
+        self.refresh_lights(self.lights_wanted())
+
+    def set_light_style(self):
+        self.data["light_style"] = self.light_style.get()
+        self.save()
+        self.refresh_lights()
+
+    def refresh_lights(self, on=None):
+        if not self.tv:
+            return
+        if on is not None:
+            self.tv_lights.set(on)
+        self.draw_lights()
+        if self.tv_lights.get() and not self.lights_job:
+            self.twinkle()
+
+    def show_help(self):
+        win = tk.Toplevel(self.root)
+        win.title("How to program the C64")
+        win.configure(bg=BLUE, padx=14, pady=14)
+        text = tk.Text(win, font=FONT, bg=BLUE, fg=LIGHT, relief="flat", width=62, height=30, wrap="word")
+        text.insert("1.0", HELP_TEXT)
+        text.config(state="disabled")
+        text.pack()
+        tk.Button(win, text="CLOSE", command=win.destroy, font=FONT, bg=LIGHT, fg=BLUE, relief="flat",
+                  padx=10).pack(pady=(10, 0))
+
+    def open_programs(self):
+        if hasattr(os, "startfile"):
+            os.startfile(PROGRAMS)
+        else:
+            messagebox.showinfo("C64 Den", str(PROGRAMS))
 
     def options_changed(self):
         self.data["options"] = {k: bool(v.get()) for k, v in self.opts.items()}
         self.save()
 
-    def vice_args(self):
+    def vice_args(self, basic=False):
         """VICE's command-line choices for the options above."""
         args = []
         if self.opts["crt"].get():  # a CRT's soft glow and scan lines
             args += ["-VICIIfilter", "1", "-VICIIcrtscanlineshade", "560", "-VICIIcrtblur", "300"]
-        if self.opts["real_load"].get():  # no warp speed: real drive, real wait, border stripes, drive noise
+        if self.opts["real_load"].get() and not basic:  # no warp speed: real drive, real wait, border stripes, drive noise
             args += ["+autostart-warp", "-drive8truedrive", "-drivesound", "-drivesoundvolume", "500"]
         return args
 
@@ -628,8 +739,10 @@ class Den:
     def scan(self):
         if self.proc:
             return
-        self.files = sorted((p.relative_to(GAMES).as_posix() for p in GAMES.rglob("*")
-                             if p.suffix.lower() in TYPES), key=str.lower)
+        games = [p.relative_to(GAMES).as_posix() for p in GAMES.rglob("*") if p.suffix.lower() in TYPES]
+        mine = ["../programs/" + p.name for p in PROGRAMS.iterdir()  # what you wrote yourself
+                if p.is_file() and p.suffix.lower() in ("", ".prg")]
+        self.files = sorted(games + mine, key=str.lower)
         self.show()
         self.status["text"] = (f"{len(self.files)} GAMES LOADED. READY." if self.files
                                else "NO GAMES YET. DROP SOME IN THE GAMES FOLDER.")
@@ -640,7 +753,7 @@ class Den:
         self.shown = [f for f in self.files if words in f.lower()]
         self.list.delete(0, "end")
         for f in self.shown:
-            self.list.insert("end", Path(f).stem.upper())
+            self.list.insert("end", ("MY: " if f.startswith("../programs/") else "") + Path(f).stem.upper())
         self.current = None
         self.notes.delete("1.0", "end")
         self.played["text"] = ""
@@ -668,9 +781,13 @@ class Den:
             self.save()
             self.status["text"] = "VICE FOUND. READY."
 
-    def run(self):
-        if not self.current or self.proc:
+    def run(self, basic=False, load=None):
+        """Start VICE: with the selected game, or (basic=True) at the blue READY. screen for programming.
+        load="name" also types LOAD"name",8 and RUN for you (that's how your own programs start from the list)."""
+        if self.proc or not (basic or self.current):
             return
+        if not basic and self.current.startswith("../programs/"):
+            return self.run(basic=True, load=Path(self.current).name)
         if not Path(self.data["vice"]).is_file():
             for bundled in (HERE / "VICE" / "x64sc.exe", HERE / "VICE" / "bin" / "x64sc.exe"):
                 if bundled.is_file():
@@ -682,19 +799,27 @@ class Den:
         if not Path(vice).is_file():
             return
         try:
-            proc = subprocess.Popen([vice, *self.vice_args(), "-autostart", str(GAMES / self.current)],
-                                    cwd=str(Path(vice).parent))
+            if basic:  # drive 8 is the programs folder: SAVE"NAME",8 makes a file in it
+                cmd = [vice, *self.vice_args(basic=True), "-busdevice8", "-devicebackend8", "1",
+                       "-fs8", str(PROGRAMS), "+drive8truedrive"]
+                if load:
+                    cmd += ["-keybuf", f'load"{load.lower()}",8\nrun\n']
+            else:
+                cmd = [vice, *self.vice_args(), "-autostart", str(GAMES / self.current)]
+            proc = subprocess.Popen(cmd, cwd=str(Path(vice).parent))
         except OSError as err:
             messagebox.showerror("C64 Den", f"VICE would not start:\n{err}")
             return
-        info = self.game(self.current)
-        info["last"] = datetime.now().strftime("%b %d %Y").upper()
-        self.played["text"] = "LAST PLAYED: " + info["last"]
+        self.basic = basic
+        if not basic:
+            info = self.game(self.current)
+            info["last"] = datetime.now().strftime("%b %d %Y").upper()
+            self.played["text"] = "LAST PLAYED: " + info["last"]
         self.status["text"] = ("LOADING... THE OLD WAY. (OPTIONS TURNS THAT OFF)" if self.opts["real_load"].get()
                                else "LOADING...")
         self.save()
         self.proc, self.hwnd, self.tries = proc, None, 0
-        if not self.opts["real_load"].get():
+        if not basic and not self.opts["real_load"].get():
             self.play_sound("load")  # a quiet bit of drive noise while it starts (real speed has VICE's own)
         if WIN:
             self.enter_play()
@@ -740,7 +865,8 @@ class Den:
                 embed_window(self.hwnd, self.stage.winfo_id())
                 self.fit()
                 self.focus_vice()
-                self.status["text"] = "PLAYING: " + Path(self.current).stem.upper()
+                self.status["text"] = ("PROGRAMMING. TYPE SAVE\"NAME\",8 TO KEEP YOUR WORK. (OPTIONS > HOW TO PROGRAM)"
+                                       if self.basic else "PLAYING: " + Path(self.current).stem.upper())
             else:
                 self.tries += 1
                 if self.tries > 80:  # ~20 seconds: give up and let VICE use its own window
@@ -993,7 +1119,8 @@ class Den:
         ax, ay, sx, sy = self.tv_map
         if self.sprite_scale != round(sx, 2):
             self.sprites, self.sprite_scale = {}, round(sx, 2)
-        shape = holiday(self.today) or "candle"
+        style = self.light_style.get()
+        shape = style if style in HOLIDAYS else (holiday(self.today) or "candle")
         colors = LIGHT_SETS[self.light_set % len(LIGHT_SETS)][1] or HOLIDAYS[shape]
         rnd = random.Random(11)  # same layout every redraw
         path, gap = self.light_path(), 8
@@ -1114,6 +1241,7 @@ class Den:
         if not self.tv_lights.get():
             self.tv_lights.set(True)
             self.data["lights"] = True
+            self.lights_mode.set("on")
         self.save()
         self.draw_lights()
         if not self.lights_job:
@@ -1121,6 +1249,7 @@ class Den:
 
     def toggle_lights(self):
         self.data["lights"] = bool(self.tv_lights.get())
+        self.lights_mode.set("on" if self.data["lights"] else "off")
         self.save()
         if self.tv:
             self.draw_lights()
@@ -1204,6 +1333,7 @@ class Den:
             menu.add_command(label="SMALLER", command=lambda: self.tv_scale(0.8))
         menu.add_checkbutton(label="KEEP ON TOP", variable=self.tv_keep_top, command=self.tv_top)
         menu.add_command(label="NEXT LIGHT COLOR", command=self.next_light_color)
+        menu.add_cascade(label="LIGHT STYLE", menu=self.light_style_menu(menu))
         menu.add_checkbutton(label="TWINKLE LIGHTS", variable=self.tv_lights, command=self.toggle_lights)
         menu.tk_popup(event.x_root, event.y_root)
 
