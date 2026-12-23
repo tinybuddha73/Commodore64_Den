@@ -755,7 +755,7 @@ class CodingHelp:
         self.events = queue.Queue()
         win = self.win = tk.Toplevel(self.root)
         win.title("C64 Den: Coding Help")
-        win.geometry("820x640")
+        win.geometry("960x640")
         win.configure(bg=LIGHT, padx=14, pady=14)
         scr = tk.Frame(win, bg=BLUE, padx=12, pady=8)
         scr.pack(fill="both", expand=True)
