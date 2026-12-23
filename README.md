@@ -107,7 +107,9 @@ The screen and loading choices count from the next game you run.
 
 ## About the games
 
-C64 Den **does not include any games**. The FIND GAMES search reads the Internet Archive's public C64 software collection, which holds a huge mix: free software, public domain disks, demos, and also commercial titles whose rights holders may not have approved their release. The app can't tell which is which. **Only download and play games you own or that were released for free**, and check the rules where you live. This project isn't affiliated with the Internet Archive, the VICE team, or any owner of the Commodore trademarks.
+C64 Den **does not include any games**. The FIND GAMES search reads the Internet Archive's public C64 software collection, which holds a huge mix: free software, public domain disks, demos, and also commercial titles whose rights holders may not have approved their release. The app can't tell which is which. **Only download and play games you own or that were released for free**, and check the rules where you live. The first time you download, the app asks you to confirm that, and the FIND GAMES window says it too. This project isn't affiliated with the Internet Archive or the VICE team.
+
+**Trademarks.** Commodore, Commodore 64, C64 and related names and logos are trademarks of their respective owners. They're used here only to say what this app works with. C64 Den is an independent hobby project and isn't affiliated with, sponsored by or endorsed by any owner of those trademarks.
 
 ## Build it yourself
 

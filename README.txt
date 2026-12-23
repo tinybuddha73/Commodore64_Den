@@ -62,3 +62,11 @@ HELP
 Click HELP in the Den for a built-in guide with a page for each topic,
 including what to do if Windows says it protected your PC (click More
 info, then Run anyway).
+
+LEGAL
+C64 Den includes no games. Only download games you own a license for, or
+that were released for free; what you download is your responsibility.
+Commodore, Commodore 64, C64 and related names and logos are trademarks of
+their respective owners, used here only to say what this app works with.
+C64 Den is an independent hobby project, not affiliated with or endorsed
+by them, the Internet Archive or the VICE team.

@@ -186,6 +186,12 @@ F12 opens VICE's own menu.
 STUCK? Click CODING HELP for old C64 books and manuals
 (Programmer's Reference Guide and more) and web searches."""
 
+DOWNLOAD_NOTICE = """C64 Den doesn't include or host any games. The Internet Archive's C64 library holds free software and public domain disks, but also commercial games that are still under copyright.
+
+Only download games you own a license for, or that were released for free. What you download is your responsibility, and the rules where you live apply.
+
+Do you want to go ahead?"""
+
 # The HELP window: (topic name, text). The programming page is HELP_TEXT above.
 HELP_TOPICS = (
     ("GETTING STARTED", """C64 DEN IN A MINUTE
@@ -215,8 +221,11 @@ press DOWNLOAD. It shows up in your list when it's done.
 MY DOWNLOADS lists everything you got before, so you can get a
 game again if you deleted its files.
 
-Only get games you own or that were released free. That's on
-you, and archive.org's own terms apply.
+Only download games you own a license for, or that were released
+for free. Many titles in the archive are still under copyright.
+What you download is your responsibility, and archive.org's own
+terms apply. The first time you download, the Den asks you to
+confirm that.
 
 Your own game files work too: put them in the GAMES FOLDER."""),
     ("PLAYING", """PLAYING
@@ -331,8 +340,15 @@ Emulator (GPL), included with this app. Its source is at
 github.com/VICE-Team/svn-mirror (release 3.10.0).
 
 Games and books come from archive.org, a library, and are not
-part of this app. Commodore 64 is a trademark of its owners;
-this project isn't connected to them.
+part of this app. They belong to their authors and publishers.
+
+TRADEMARKS
+Commodore, Commodore 64, C64 and related names and logos are
+trademarks of their respective owners. They're used here only
+to say what this app works with. C64 Den is an independent
+hobby project. It isn't affiliated with, sponsored by or
+endorsed by any owner of those trademarks, the Internet
+Archive, or the VICE team.
 
 Source and downloads:
 github.com/tinybuddha73/Commodore64_Den"""),
@@ -491,13 +507,14 @@ class Finder:
         self.events = queue.Queue()
         win = self.win = tk.Toplevel(self.root)
         win.title("C64 Den: Find Games")
-        win.geometry("820x600")
+        win.geometry("820x640")
         win.configure(bg=LIGHT, padx=14, pady=14)
         scr = tk.Frame(win, bg=BLUE, padx=12, pady=8)
         scr.pack(fill="both", expand=True)
         app.label(scr, "**** FIND GAMES ****").pack()
-        app.label(scr, "FROM ARCHIVE.ORG. ONLY GET GAMES YOU OWN").pack()
-        app.label(scr, "OR THAT WERE RELEASED FREE.").pack()
+        app.label(scr, "FROM ARCHIVE.ORG. ONLY DOWNLOAD GAMES YOU OWN").pack()
+        app.label(scr, "A LICENSE FOR, OR THAT WERE RELEASED FREE.").pack()
+        app.label(scr, "WHAT YOU DOWNLOAD IS YOUR RESPONSIBILITY.").pack()
         top = tk.Frame(scr, bg=BLUE)
         top.pack(fill="x", pady=6)
         app.label(top, "SEARCH:").pack(side="left")
@@ -635,8 +652,21 @@ class Finder:
         self.status["text"] = text
         self.draw()
 
+    def confirm_rights(self):
+        """Ask once, the first time anything is downloaded, and remember the answer."""
+        if self.app.data.get("ack_downloads"):
+            return True
+        yes = messagebox.askyesno("C64 Den: before you download", DOWNLOAD_NOTICE, parent=self.win)
+        if yes:
+            self.app.data["ack_downloads"] = True
+            self.app.save()
+        return yes
+
     def download(self):
         if self.busy or not self.picked:
+            return
+        if not self.confirm_rights():
+            self.status["text"] = "OK. NOTHING DOWNLOADED."
             return
         picks = list(self.picked.items())
 
@@ -755,12 +785,13 @@ class CodingHelp:
         self.events = queue.Queue()
         win = self.win = tk.Toplevel(self.root)
         win.title("C64 Den: Coding Help")
-        win.geometry("960x640")
+        win.geometry("960x660")
         win.configure(bg=LIGHT, padx=14, pady=14)
         scr = tk.Frame(win, bg=BLUE, padx=12, pady=8)
         scr.pack(fill="both", expand=True)
         app.label(scr, "**** CODING HELP ****").pack()
         app.label(scr, "BOOKS AND MANUALS FROM ARCHIVE.ORG, OR ASK THE WEB").pack()
+        app.label(scr, "THEY'RE SCANS OF OLD BOOKS. KEEP ONLY WHAT YOU'RE ALLOWED TO.").pack()
         top = tk.Frame(scr, bg=BLUE)
         top.pack(fill="x", pady=6)
         app.label(top, "SEARCH:").pack(side="left")
