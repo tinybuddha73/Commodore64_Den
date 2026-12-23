@@ -38,6 +38,7 @@ except ImportError:  # the TV frame is optional; without Pillow the TV window is
 # Where the TV picture's glass is, as fractions of the image (left, top, right, bottom)
 TV_GLASS = (195 / 1152, 205 / 864, 796 / 1152, 665 / 864)
 TV_RATIO = 1152 / 864
+TV_GLASS_RADIUS = 34  # how round the picture's corners are, in photo pixels
 # The floating TV: the part of the photo that is the TV, its rounded body (the rest is see-through),
 # and the colour Windows treats as "see-through".
 TV_CROP = (46, 52, 1106, 812)  # the body plus a margin for the lights to hang in
@@ -185,6 +186,14 @@ if WIN:
         style &= ~(0x00C00000 | 0x00040000 | 0x80000000 | 0x00080000 | 0x00020000 | 0x00010000)
         U.SetWindowLongW(hwnd, -16, style | 0x40000000)
         U.SetParent(hwnd, parent_hwnd)
+
+    def round_corners(widget, w, h, radius):
+        """Clip a widget (and anything inside it, like VICE's screen) to a rectangle with rounded corners."""
+        gdi = ctypes.windll.gdi32
+        gdi.CreateRoundRectRgn.restype = wintypes.HANDLE
+        U.SetWindowRgn.argtypes = [wintypes.HWND, wintypes.HANDLE, wintypes.BOOL]
+        rgn = gdi.CreateRoundRectRgn(0, 0, int(w) + 1, int(h) + 1, int(radius * 2), int(radius * 2))
+        U.SetWindowRgn(widget.winfo_id(), rgn, True)  # Windows owns the region from here on
 
     class _MONITORINFO(ctypes.Structure):
         _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
@@ -863,6 +872,10 @@ class Den:
         if self.tv_shade:  # the power-on / power-off picture sits on top of VICE's screen
             self.tv_canvas.create_window(int(gx), int(gy), anchor="nw", width=int(gw), height=int(gh),
                                          window=self.tv_shade, tags="glass")
+        if WIN:  # the tube's corners are round, so the picture's are too
+            for glass in (self.tv_stage, self.tv_shade):
+                if glass:
+                    round_corners(glass, gw, gh, TV_GLASS_RADIUS * (gw / (TV_GLASS[2] - TV_GLASS[0]) / 1152))
         self.draw_lights()
 
     # ---- Christmas lights: a string of bulbs around the TV's edge that twinkle. On by default in
