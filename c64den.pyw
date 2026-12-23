@@ -1471,7 +1471,7 @@ class Den:
     def c64_screen(self, lines, w, h, cursor=True):
         """A picture of the C64's blue READY. screen (40x25 characters, light blue border) sized w x h."""
         rom = self.chargen()
-        back, front = (53, 40, 121), (108, 94, 181)  # the C64's blue and light blue
+        back, front = (44, 47, 188), (110, 112, 229)  # the C64's blue and light blue, as VICE's picture shows them
         img = Image.new("RGB", (384, 272), front)
         img.paste(back, (32, 36, 352, 236))
         pix = img.load()
