@@ -25,6 +25,19 @@ by Brian Yonek
 
 Windows, 64-bit. Built and tested on Windows 11. The exe isn't code-signed, so Windows SmartScreen may say "Windows protected your PC". Choose **More info**, then **Run anyway**.
 
+### Antivirus warnings
+
+C64 Den is a Python program packaged into an exe with PyInstaller. A few antivirus engines flag that kind of package on sight, whatever is inside it, and the exe isn't code-signed. So you may see a warning.
+
+For build 10, `C64Den.exe` (SHA-256 `a152ffd8f1809cf636d099d10f9e3e9b52e5285381fc11381eadfc178ff2c44e`) was checked on VirusTotal on Dec 23, 2026: 2 of 58 engines flagged it (Bkav Pro and SecureAge, both with generic labels, no named malware). I think those are false alarms, but a scan can't prove that, so don't just take my word for it:
+
+- All of the code is in this repo (`c64den.pyw`, one file you can read).
+- The exe is built on GitHub's servers by the public workflow in `.github/workflows/build-exe.yml`, and the VICE download is checked against a fixed hash.
+- You can build it yourself (see "Build it yourself" below), or skip the exe and run `c64den.pyw` with Python.
+- You can scan the exe yourself: unzip the release and upload `C64Den.exe` to [VirusTotal](https://www.virustotal.com).
+
+Every build makes a different exe, so a scan only describes the build it was run on.
+
 ## Quick start
 
 ![The Den menu](docs/screen-den.png)
