@@ -772,11 +772,20 @@ class Den:
         def box(x0, y0, x1, y1):
             return (mid + x0 * u, mid + y0 * u, mid + x1 * u, mid + y1 * u)
         rgb = tuple(int(color[i:i + 2], 16) for i in (1, 3, 5))
-        im = Image.new("RGBA", (N, N), (0, 0, 0, 0))
+        glow = None
         if lit:
-            glow = Image.new("RGBA", (N, N), (0, 0, 0, 0))
-            ImageDraw.Draw(glow).ellipse(box(-13, -27, 13, -1), fill=rgb + (200,))
-            im = Image.alpha_composite(im, glow.filter(ImageFilter.GaussianBlur(5 * u)))
+            g = Image.new("RGBA", (N, N), (0, 0, 0, 0))
+            ImageDraw.Draw(g).ellipse(box(-9, -26, 9, -3), fill=rgb + (170,))
+            glow = g.filter(ImageFilter.GaussianBlur(3 * u)).resize((n, n), Image.LANCZOS).rotate(-ang, Image.BICUBIC)
+            # The window's see-through colour can't be half-see-through: a soft edge turns into black.
+            # So the glow is made solid instead: bright in the middle, fading to a dim tint of the bulb's
+            # own colour, and cut off where it gets faint.
+            alpha = glow.getchannel("A")
+            tint = Image.new("RGBA", (n, n), rgb + (255,))
+            dim = alpha.point(lambda v: min(255, int(v * 1.1)))
+            glow = Image.composite(tint, Image.new("RGBA", (n, n), (0, 0, 0, 255)), dim)
+            glow.putalpha(alpha.point(lambda v: 255 if v >= 70 else 0))
+        im = Image.new("RGBA", (N, N), (0, 0, 0, 0))
         d = ImageDraw.Draw(im)
         body = rgb if lit else tuple(int(v * 0.3) for v in rgb)
         core = tuple(int(v + (255 - v) * 0.7) for v in rgb)
@@ -786,6 +795,8 @@ class Den:
         d.rectangle(box(-3.2, -8, 3.2, -3), fill=(38, 52, 44, 255))   # the neck
         d.rectangle(box(-4.2, -4, 4.2, 2), fill=(26, 36, 30, 255))    # the socket
         im = im.resize((n, n), Image.LANCZOS).rotate(-ang, Image.BICUBIC)
+        if glow:
+            im = Image.alpha_composite(glow, im)
         self.sprites[key] = ImageTk.PhotoImage(im)
         return self.sprites[key]
 
