@@ -2,7 +2,9 @@
 Author: Brian Yonek
 """
 import json
+import math
 import os
+import random
 import queue
 import re
 import subprocess
@@ -39,6 +41,13 @@ TV_RATIO = 1152 / 864
 TV_CROP = (80, 85, 1075, 780)
 TV_BODY = (88, 94, 1064, 770)
 TV_RADIUS = 42
+LIGHT_COLORS = ["#ff2a2a", "#2bd94a", "#3a7bff", "#ffd028", "#ff8a1f"]  # the old big-bulb set
+
+
+def mix(a, b, t):
+    """Blend colour a toward colour b by t (0 to 1), both as #rrggbb."""
+    ca, cb = [int(a[i:i + 2], 16) for i in (1, 3, 5)], [int(b[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#%02x%02x%02x" % tuple(round(x + (y - x) * t) for x, y in zip(ca, cb))
 TV_KEY = "#010101"
 TV_POWER = (896, 498, 940, 522)  # the red POWER button in the photo (clicking it turns the TV off)
 TV_CW, TV_CH = TV_CROP[2] - TV_CROP[0], TV_CROP[3] - TV_CROP[1]
@@ -644,6 +653,7 @@ class Den:
         c.bind("<MouseWheel>", lambda e: self.tv_scale(1.08 if e.delta > 0 else 1 / 1.08))
         c.bind("<Button-3>", self.tv_menu)
         self.tv_keep_top = tk.BooleanVar(value=False)
+        self.tv_lights, self.tv_bulbs, self.lights_job = tk.BooleanVar(value=self.lights_wanted()), [], None
         tv.bind("<FocusIn>", lambda e: self.focus_vice() if e.widget is tv else None)
         tv.protocol("WM_DELETE_WINDOW", self.pop_in)
         self.stage_note["text"] = ("PLAYING ON THE TV.\n\nDRAG THE TV TO MOVE IT.\nMOUSE WHEEL OR THE CORNER\n"
@@ -669,6 +679,8 @@ class Den:
         embed_window(self.hwnd, self.tv_stage.winfo_id())
         self.layout_tv()
         self.focus_vice()
+        if self.tv_lights.get():
+            self.twinkle()
 
     def make_cutout(self):
         """The TV from the photo, cropped, with everything outside its rounded body masked off."""
@@ -714,6 +726,79 @@ class Den:
             self.tv_map = (-TV_CROP[0] * w / TV_CW, -TV_CROP[1] * h / TV_CH, w / TV_CW, h / TV_CH)
         self.tv_canvas.create_window(int(gx), int(gy), anchor="nw", width=int(gw), height=int(gh),
                                      window=self.tv_stage, tags="glass")
+        self.draw_lights()
+
+    # ---- Christmas lights: a string of bulbs around the TV's edge that twinkle. On by default in
+    # December; the right-click menu turns them on or off, and the choice is remembered.
+    def lights_wanted(self):
+        saved = self.data.get("lights")
+        return datetime.now().month == 12 if saved is None else bool(saved)
+
+    @staticmethod
+    def light_path(inset=14, spacing=40):
+        """Evenly spaced points (photo coordinates) along the TV body's rounded edge."""
+        x0, y0, x1, y1 = TV_BODY
+        x0, y0, x1, y1, r = x0 + inset, y0 + inset, x1 - inset, y1 - inset, TV_RADIUS - inset
+        pts = []
+        for cx, cy, a0 in ((x1 - r, y0 + r, -90), (x1 - r, y1 - r, 0), (x0 + r, y1 - r, 90), (x0 + r, y0 + r, 180)):
+            for i in range(13):
+                a = math.radians(a0 + i * 90 / 12)
+                pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+        pts.append(pts[0])
+        total = [0.0]
+        for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+            total.append(total[-1] + math.hypot(bx - ax, by - ay))
+        n = max(8, round(total[-1] / spacing))
+        out, j = [], 0
+        for k in range(n):
+            d = total[-1] * k / n
+            while total[j + 1] < d:
+                j += 1
+            t = (d - total[j]) / ((total[j + 1] - total[j]) or 1)
+            out.append((pts[j][0] + t * (pts[j + 1][0] - pts[j][0]), pts[j][1] + t * (pts[j + 1][1] - pts[j][1])))
+        return pts, out
+
+    def draw_lights(self):
+        c = self.tv_canvas
+        c.delete("lights")
+        self.tv_bulbs = []
+        if not (self.tv_lights.get() and self.tv_map):
+            return
+        ax, ay, sx, sy = self.tv_map
+        wire, bulbs = self.light_path()
+        flat = [v for x, y in wire for v in (ax + x * sx, ay + y * sy)]
+        c.create_line(*flat, fill="#0d2b12", width=max(1, round(2.5 * sx)), tags="lights")
+        rad = max(3.0, 8 * sx)
+        for i, (x, y) in enumerate(bulbs):
+            px, py = ax + x * sx, ay + y * sy
+            color = LIGHT_COLORS[i % len(LIGHT_COLORS)]
+            glow = c.create_oval(px - rad * 1.7, py - rad * 1.7, px + rad * 1.7, py + rad * 1.7,
+                                 fill=mix(color, "#000000", 0.55), outline="", tags="lights")
+            bulb = c.create_oval(px - rad, py - rad, px + rad, py + rad, fill=color,
+                                 outline=mix(color, "#ffffff", 0.5), tags="lights")
+            self.tv_bulbs.append((glow, bulb, color))
+
+    def twinkle(self):
+        """Every so often, flip a few bulbs between bright and dim."""
+        self.lights_job = None
+        if not (self.tv and self.tv_lights.get()):
+            return
+        c = self.tv_canvas
+        for glow, bulb, color in self.tv_bulbs:
+            if random.random() < 0.3:
+                bright = random.random() < 0.65
+                c.itemconfig(bulb, fill=color if bright else mix(color, "#000000", 0.7),
+                             outline=mix(color, "#ffffff", 0.5) if bright else mix(color, "#000000", 0.5))
+                c.itemconfig(glow, state="normal" if bright else "hidden")
+        self.lights_job = self.root.after(random.randint(180, 420), self.twinkle)
+
+    def toggle_lights(self):
+        self.data["lights"] = bool(self.tv_lights.get())
+        self.save()
+        if self.tv:
+            self.draw_lights()
+            if self.tv_lights.get() and not self.lights_job:
+                self.twinkle()
 
     @staticmethod
     def extend_backdrop(art, w, h, ox, oy):
@@ -788,6 +873,7 @@ class Den:
             menu.add_command(label="BIGGER", command=lambda: self.tv_scale(1.25))
             menu.add_command(label="SMALLER", command=lambda: self.tv_scale(0.8))
         menu.add_checkbutton(label="KEEP ON TOP", variable=self.tv_keep_top, command=self.tv_top)
+        menu.add_checkbutton(label="TWINKLE LIGHTS", variable=self.tv_lights, command=self.toggle_lights)
         menu.tk_popup(event.x_root, event.y_root)
 
     def tv_top(self):
@@ -825,6 +911,9 @@ class Den:
 
     def close_tv(self):
         """Throw the TV window away. Caller must already have moved VICE out of it."""
+        if getattr(self, "lights_job", None):
+            self.root.after_cancel(self.lights_job)
+            self.lights_job = None
         if self.tv:
             self.tv.destroy()
         self.tv = self.tv_canvas = self.tv_stage = None
