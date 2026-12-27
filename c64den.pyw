@@ -1042,6 +1042,8 @@ class DriveRack:
         win.update()
         if WIN:
             strip_frame(win)
+            top = U.GetAncestor(win.winfo_id(), 2)  # never take the keyboard from the game; no taskbar button
+            U.SetWindowLongW(top, -20, (U.GetWindowLongW(top, -20) & 0xFFFFFFFF) | 0x08000000 | 0x00000080)
             win.attributes("-transparentcolor", TV_KEY)
             win.geometry("300x100+0+0")
             win.update()
@@ -1149,7 +1151,8 @@ class DriveRack:
         x = max(left, min(x, right - w))
         y = max(top, min(ty + max(0, (th - h) // 2), bottom - h - 40))
         win.geometry(f"{w - self.dw}x{h - self.dh}+{x}+{y}")
-        win.deiconify()
+        if win.state() != "normal":
+            win.deiconify()
         win.attributes("-topmost", bool(app.tv_keep_top.get()))
 
     def pulse(self):
@@ -1803,6 +1806,7 @@ class Den:
         self.power_on()
         if not self.basic and self.mon_port and Image and ImageTk and asset("drive_up.png").is_file():
             self.rack = DriveRack(self)
+            self.root.after(200, self.focus_vice)
             tv.bind("<Configure>", lambda e: self.rack and e.widget is tv and self.rack.sync(), add="+")
             self.root.after(7000, self.attach_saved_drives)
 
