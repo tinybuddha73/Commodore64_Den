@@ -63,6 +63,15 @@ The lights come on by themselves on the right days: little warm-white bulbs in D
 | Right-click the frame | Menu: turn off, full screen, bigger, smaller, keep on top, light color and style, twinkle on or off |
 | Click the red **POWER** button | Turn the TV off. This closes the game, so save your work first |
 
+## Disk drives
+
+A game that starts from a disk puts a 1541 drive beside the TV, with that disk in it. The label across the top shows the file name and its folder. The drive follows the TV around.
+
+- **Click a drive** to pick a disk. The list shows the other disks from the same game folder (Disk 1, Disk 2, Side B...), **PICK ANOTHER FILE** finds any disk on your computer, and **TAKE THE DISK OUT** empties the drive. Press RETURN in the game if it asks.
+- **+ ADD A DRIVE** adds drive 9, 10 or 11 (a few games use more than one drive). The small **x** on a drive takes it away again.
+- The Den remembers your drives for each game. Drive 8 always starts with the disk you ran, the others come back as you left them.
+- The red light flickers for a few seconds after a disk goes in. It's a show, not the drive's real light.
+
 When a game starts, the TV shows the C64 starting up before your game takes over:
 
 ![The C64 start-up screen on the TV](docs/boot.png)
@@ -164,7 +173,7 @@ The whole app is one Python file, `c64den.pyw`, plus the TV picture in `assets/`
 ## Known rough edges
 
 - Windows only. The TV needs Win32 window embedding.
-- Multi-disk games show each disk as its own entry. Swap disks with Alt+A or F12 in VICE.
+- Multi-disk games show each disk as its own entry. Swap disks by clicking the drive beside the TV.
 - Archive items that hold only a zip file aren't downloadable yet.
 - Two games with the same file name in different folders look identical in the list.
 - Renaming a game file loses its notes.
@@ -174,7 +183,7 @@ The whole app is one Python file, `c64den.pyw`, plus the TV picture in `assets/`
 
 C64 Den's own code is released under the [MIT License](LICENSE). VICE and the games you play are not covered by it.
 
-- The TV picture (`assets/tv.jpg`) was created by Brian Yonek using Google Gemini.
+- The TV picture (`assets/tv.jpg`) and the disk drive pictures (`assets/drive_*.png`, `assets/led_*.png`) were created by Brian Yonek using Google Gemini.
 - Emulation by [VICE](https://vice-emu.sourceforge.io/), the Versatile Commodore Emulator, which is free software under the GNU GPL. The release zip bundles an unmodified VICE build along with its license (`VICE/COPYING`). The VICE source code for that exact version (3.10) is at [github.com/VICE-Team/svn-mirror](https://github.com/VICE-Team/svn-mirror/releases/tag/3.10.0), and the build comes from the same project's official release.
 - [Pillow](https://python-pillow.org/) draws and scales the TV picture and lights.
 - Games and books found through the app belong to their respective authors and publishers.

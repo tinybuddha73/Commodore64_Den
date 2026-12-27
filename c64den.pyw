@@ -8,9 +8,11 @@ import os
 import random
 import queue
 import re
+import socket
 import subprocess
 import sys
 import threading
+import time
 import tkinter as tk
 import urllib.parse
 import urllib.request
@@ -19,6 +21,7 @@ import webbrowser
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from tkinter import filedialog, messagebox
+from tkinter import font as tkfont
 
 if getattr(sys, "frozen", False):
     # Built exe: use the folder the exe sits in, not PyInstaller's temp folder
@@ -29,6 +32,14 @@ GAMES = HERE / "games"
 BOOKS = HERE / "books"        # manuals and books you download from the CODING HELP window
 PROGRAMS = HERE / "programs"  # where the programs you write on the C64 are saved (drive 8 is this folder)
 DATA = HERE / "den_data.json"
+def free_port():
+    """A spare port on this computer for VICE's remote monitor."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+DISK_TYPES = {".d64", ".d71", ".d81", ".g64"}  # what the SWAP DISK list offers
 TYPES = {".d64", ".d71", ".d81", ".g64", ".t64", ".tap", ".prg", ".crt"}
 BLUE, LIGHT, FONT = "#40318D", "#A5A5FF", ("Courier New", 12, "bold")
 
@@ -247,11 +258,20 @@ HANDY KEYS (these are VICE's)
   Alt+W   warp speed, great for long loads (press again to stop)
   Alt+P   pause
   Alt+F11 quick save   Alt+F10 quick load (like a save state)
-  Alt+F9  reset        Alt+A attach another disk (two-disk games)
+  Alt+F9  reset
   Esc     the C64's RUN/STOP key
 
 Text adventures and some games say PRESS SPACE or PRESS RETURN
 when they're ready. Click the TV area once if keys do nothing.
+
+DISK DRIVES
+Disk drives show up beside the TV. Drive 8 holds the disk you
+started. When a game asks for another disk ("PLEASE INSERT SIDE
+B"), click the drive's lever: the list shows the other disks from
+the same game folder, and PICK ANOTHER FILE finds any disk on your
+computer. Press RETURN in the game if it asks.
+The + button adds drive 9, 10 and 11 (a few games use more than
+one drive). The Den remembers your drives for each game.
 
 STOP (or the TV's red power button) closes the game."""),
     ("THE TV", """THE TV
@@ -997,11 +1017,192 @@ class CodingHelp:
             subprocess.Popen(["explorer", "/select," + str(dest)])
 
 
+class DriveRack:
+    """The disk drives beside the TV: a picture of a 1541 for each drive, stacked. Click one to pick its disk."""
+    ART_W, ART_H = 1080, 585  # the drive pictures' own size
+    STRIP = (54, 82, 1026, 192)  # the label across the top, in the picture's own pixels
+    GREEN, RED, LED_R = (81, 463), (285, 460), 30
+    X_AT, X_R = (1018, 44), 34  # the little x that takes a drive away
+    GAP, PLUS_H = 8, 30
+
+    def __init__(self, app):
+        self.app, self.w, self.cache, self.imgs, self.lit, self.job = app, 300, {}, {}, {}, None
+        self.art = {name: Image.open(asset(name + ".png")).convert("RGBA")
+                    for name in ("drive_up", "drive_down", "led_red_on", "led_green_off")}
+        self.shown = None  # (count, width) the window was last laid out for
+        win = self.win = tk.Toplevel(app.root)
+        win.title("C64 Den Drives")
+        win.configure(bg=TV_KEY)
+        self.canvas = tk.Canvas(win, bg=TV_KEY, highlightthickness=0)
+        self.canvas.pack(fill="both", expand=True)
+        self.canvas.bind("<Button-1>", self.click)
+        self.canvas.bind("<Motion>", self.hover)
+        self.dw = self.dh = 0
+        win.geometry("300x100+0+0")
+        win.update()
+        if WIN:
+            strip_frame(win)
+            win.attributes("-transparentcolor", TV_KEY)
+            win.geometry("300x100+0+0")
+            win.update()
+            self.dw, self.dh = win.winfo_width() - 300, win.winfo_height() - 100
+        self.update_view()
+        self.pulse()
+
+    def drive_h(self):
+        return round(self.w * self.ART_H / self.ART_W)
+
+    def count(self):
+        return len(self.app.drive_disks)
+
+    def size(self):
+        n, step = self.count(), self.drive_h() + self.GAP
+        return self.w, n * step + (self.PLUS_H if n < 4 else 0) - (self.GAP if n == 4 else 0)
+
+    def photo(self, down, green, red):
+        key = (self.w, down, green, red)
+        if key not in self.cache:
+            s, size = self.w / self.ART_W, (self.w, self.drive_h())
+            base = self.art["drive_down" if down else "drive_up"].resize(size, Image.LANCZOS)
+
+            def put(name, centre):
+                side = max(2, round(2 * self.LED_R * s))
+                patch = self.art[name].resize((side, side), Image.LANCZOS)
+                base.paste(patch, (round(centre[0] * s) - side // 2, round(centre[1] * s) - side // 2), patch)
+            if not green:
+                put("led_green_off", self.GREEN)
+            if red:
+                put("led_red_on", self.RED)
+            out = Image.new("RGB", size, TV_KEY)
+            rgb = base.convert("RGB").point(lambda v: 2 if v == 1 else v)  # no pixel may match the see-through colour
+            out.paste(rgb, (0, 0), base.getchannel("A").point(lambda a: 255 if a >= 128 else 0))
+            self.cache[key] = ImageTk.PhotoImage(out)
+        return self.cache[key]
+
+    @staticmethod
+    def fit(prefix, body, font, room, tail=True):
+        """prefix + body, shortened in the middle (or the front) with ... until it fits."""
+        if font.measure(prefix + body) <= room:
+            return prefix + body
+        while len(body) > 1 and font.measure(prefix + "..." + body) > room:
+            body = body[1:] if tail else body[:-1]
+        return prefix + "..." + body
+
+    def removable(self, n):
+        return not (n == 8 and self.app.boot_disk)
+
+    def layout(self):
+        """Draw every drive (and the + button) again."""
+        c, app = self.canvas, self.app
+        c.delete("all")
+        self.imgs = {}
+        slots = sorted(app.drive_disks)
+        w, step, s = self.w, self.drive_h() + self.GAP, self.w / self.ART_W
+        px = max(10, round(12 * w / 300))
+        big = tkfont.Font(root=app.root, family=FONT[0], size=-px, weight="bold")
+        small = tkfont.Font(root=app.root, family=FONT[0], size=-(px - 2), weight="bold")
+        x0, y0, x1, y1 = (round(v * s) for v in self.STRIP)
+        room = x1 - x0 - 12
+        for i, n in enumerate(slots):
+            top, disk = i * step, app.drive_disks[n]
+            self.imgs[n] = c.create_image(0, top, image=self.photo(disk is not None, disk is not None,
+                                                                   self.lit.get(n, False)), anchor="nw")
+            if disk:
+                c.create_text(x0 + 8, top + y0 + (y1 - y0) * 0.30, anchor="w", font=big, fill="#EADFB4",
+                              text=self.fit(f"{n}: ", disk.name, big, room))
+                c.create_text(x0 + 8, top + y0 + (y1 - y0) * 0.74, anchor="w", font=small, fill="#A89F85",
+                              text=self.fit("", str(disk.parent), small, room))
+            else:
+                c.create_text(x0 + 8, top + (y0 + y1) / 2, anchor="w", font=big, fill="#9A8F86", text=f"{n}: NO DISK")
+            if self.removable(n):
+                cx, cy, r = round(self.X_AT[0] * s), top + round(self.X_AT[1] * s), max(6, round(self.X_R * s))
+                c.create_oval(cx - r, cy - r, cx + r, cy + r, fill="#8A7458", outline="#3A2E22")
+                c.create_text(cx, cy - 1, text="x", font=small, fill="#2B2118")
+        if len(slots) < 4:
+            top = len(slots) * step
+            c.create_rectangle(1, top + 1, w - 2, top + self.PLUS_H - 2, fill=BLUE, outline=LIGHT, width=2)
+            c.create_text(w / 2, top + self.PLUS_H / 2, text="+ ADD A DRIVE", font=big, fill=LIGHT)
+
+    def update_view(self):
+        self.layout()
+        self.sync(force=True)
+
+    def sync(self, force=False):
+        """Sit beside the TV (right side, or left if the screen runs out) and follow it around."""
+        app, win = self.app, self.win
+        tv = app.tv
+        if not tv:
+            return
+        if app.tv_full:
+            win.withdraw()
+            return
+        tx, ty, tw, th = tv.winfo_x(), tv.winfo_y(), tv.winfo_width(), tv.winfo_height()
+        want = max(220, min(340, round(tw * 0.36)))
+        if want != self.w:
+            self.w, self.cache = want, {}
+            self.layout()
+        w, h = self.size()
+        left, top, right, bottom = monitor_rect(tv) if WIN else (0, 0, tv.winfo_screenwidth(), tv.winfo_screenheight())
+        x = tx + tw + 6
+        if x + w > right:
+            x = tx - 6 - w
+        x = max(left, min(x, right - w))
+        y = max(top, min(ty + max(0, (th - h) // 2), bottom - h - 40))
+        win.geometry(f"{w - self.dw}x{h - self.dh}+{x}+{y}")
+        win.deiconify()
+        win.attributes("-topmost", bool(app.tv_keep_top.get()))
+
+    def pulse(self):
+        """The red lights flicker on a drive that was just given a disk."""
+        app, now = self.app, time.time()
+        for n, img in self.imgs.items():
+            lit = app.busy_until.get(n, 0) > now and random.random() < 0.55
+            if lit != self.lit.get(n, False):
+                self.lit[n] = lit
+                disk = app.drive_disks.get(n)
+                self.canvas.itemconfig(img, image=self.photo(disk is not None, disk is not None, lit))
+        self.job = self.win.after(110, self.pulse)
+
+    def where(self, event):
+        """Which drive (and the spot on its picture) was the mouse over? (None, None) for the + button."""
+        step, slots = self.drive_h() + self.GAP, sorted(self.app.drive_disks)
+        i = event.y // step
+        if i < len(slots) and event.y - i * step < self.drive_h():
+            s = self.w / self.ART_W
+            return slots[i], (event.x / s, (event.y - i * step) / s)
+        if i == len(slots) and len(slots) < 4:
+            return None, "plus"
+        return None, None
+
+    def hover(self, event):
+        n, spot = self.where(event)
+        self.canvas.config(cursor="hand2" if (n or spot == "plus") else "")
+
+    def click(self, event):
+        n, spot = self.where(event)
+        if spot == "plus":
+            self.app.drive_add()
+        elif n:
+            ox, oy = self.X_AT
+            if self.removable(n) and (spot[0] - ox) ** 2 + (spot[1] - oy) ** 2 <= (self.X_R + 8) ** 2:
+                self.app.drive_remove(n)
+            else:
+                self.app.drive_menu(n, event)
+
+    def destroy(self):
+        if self.job:
+            self.win.after_cancel(self.job)
+            self.job = None
+        self.win.destroy()
+
+
 class Den:
     def __init__(self, root):
         self.root, self.data = root, load_data()
         self.files, self.shown, self.current = [], [], None
         self.proc, self.hwnd, self.tries, self.old_size = None, None, 0, None
+        self.mon_port = self.boot_disk = self.rack = None  # VICE's remote monitor port, the started disk, the drives
+        self.mon_lock, self.drive_disks, self.busy_until, self.missing_disks = threading.Lock(), {}, {}, []
         self.tv = self.tv_canvas = self.tv_stage = self.tv_photo = self.tv_art = None
         self.target = None  # the frame VICE currently lives in
         self.finder = self.library = None
@@ -1278,6 +1479,7 @@ class Den:
         if self.proc:
             self.status["text"] = "SOMETHING IS ALREADY RUNNING. PRESS STOP FIRST."
             return
+        self.mon_port = self.boot_disk = None
         if not (basic or self.current):
             return
         if not basic and self.current.startswith("../programs/"):
@@ -1299,7 +1501,10 @@ class Den:
                 if load and not any(c in load for c in '"\r\n'):  # a name that could type extra keys is ignored
                     cmd += ["-keybuf", f'load"{load.lower()}",8\nrun\n']
             else:
-                cmd = [vice, *self.vice_args(), "-autostart", str(GAMES / self.current)]
+                self.mon_port = free_port()
+                cmd = [vice, *self.vice_args(), "-remotemonitor", "-remotemonitoraddress",
+                       f"ip4://127.0.0.1:{self.mon_port}", "-autostart", str(GAMES / self.current)]
+                self.drive_load_saved()
             proc = subprocess.Popen(cmd, cwd=str(Path(vice).parent))
         except OSError as err:
             messagebox.showerror("C64 Den", f"VICE would not start:\n{err}")
@@ -1319,11 +1524,182 @@ class Den:
             self.enter_play()
             self.root.after(250, self.tick)
         else:
-            self.proc = None  # no embedding off Windows: VICE keeps its own window
+            self.proc = self.mon_port = None  # no embedding off Windows: VICE keeps its own window
 
     def set_playing(self, playing):
         for name in ("RUN", "PROGRAM"):
             self.buttons[name]["state"] = "disabled" if playing else "normal"
+
+    # ---- Disk drives. The Den keeps a tiny local door open to VICE (its remote monitor, this computer
+    # only) and tells it which disk file each drive (8 to 11) should hold. The rack beside the TV shows them.
+    def mon_run(self, lines, done=None):
+        """Send monitor commands to VICE in the background: one at a time, with a short wait after each."""
+        port = self.mon_port
+        if not port:
+            return
+
+        def work():
+            ok = False
+            with self.mon_lock:
+                sock = None
+                for _ in range(100):  # VICE takes a moment to listen again after each visit
+                    try:
+                        sock = socket.create_connection(("127.0.0.1", port), timeout=2)
+                        break
+                    except OSError:
+                        time.sleep(0.1)
+                if sock:
+                    try:
+                        for line in lines + ["x"]:  # "x" lets the game carry on
+                            sock.sendall((line + "\n").encode())
+                            sock.settimeout(0.3)
+                            try:
+                                while sock.recv(4096):
+                                    pass
+                            except OSError:
+                                pass
+                        ok = True
+                    except OSError:
+                        pass
+                    finally:
+                        sock.close()
+            if done:
+                self.root.after(0, lambda: done(ok))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    @staticmethod
+    def drive_lines(n, path):
+        """The monitor commands that put a disk in drive n (or take it out). The monitor counts in hex: 10 is a."""
+        lines = [f'resourceset "Drive{n}Type" "1542"'] if n > 8 and path else []
+        lines.append(f'attach "{path}" {n:x}' if path else f"detach {n:x}")
+        return lines
+
+    @staticmethod
+    def disk_label(path):
+        return path.stem.replace("_", " ").upper()
+
+    def disk_stored(self, path):
+        """How a disk is remembered: relative to the games folder if it lives there, so the Den can move."""
+        try:
+            return path.relative_to(GAMES).as_posix()
+        except ValueError:
+            return str(path)
+
+    def drive_load_saved(self):
+        """Before a game starts: the drives you had last time, with drive 8 holding the disk you started."""
+        self.drive_disks, missing = {}, []
+        for key, val in self.game(self.current).get("drives", {}).items():
+            try:
+                n = int(key)
+            except ValueError:
+                continue
+            if n not in (8, 9, 10, 11):
+                continue
+            path = None
+            if val:
+                path = Path(val) if Path(val).is_absolute() else GAMES / val
+                if not path.is_file() or '"' in str(path):
+                    missing.append(path.name)
+                    path = None
+            self.drive_disks[n] = path
+        boot = GAMES / self.current
+        self.boot_disk = boot if boot.suffix.lower() in DISK_TYPES else None
+        if self.boot_disk:
+            self.drive_disks[8] = self.boot_disk
+        self.missing_disks = missing
+
+    def drive_save(self):
+        self.game(self.current)["drives"] = {str(n): (self.disk_stored(p) if p else "")
+                                             for n, p in sorted(self.drive_disks.items())}
+        self.save()
+
+    def drive_busy(self, n, secs):
+        """Make drive n's red light flicker for a while (the real light isn't something VICE lets us read)."""
+        self.busy_until[n] = time.time() + secs
+
+    def attach_saved_drives(self):
+        """A few seconds into a game, put the other remembered disks into their drives."""
+        if not (self.proc and self.mon_port):
+            return
+        lines = []
+        for n, path in sorted(self.drive_disks.items()):
+            if path and not (n == 8 and path == self.boot_disk):
+                lines += self.drive_lines(n, path)
+                self.drive_busy(n, 3)
+        if lines:
+            self.mon_run(lines)
+        if self.missing_disks:
+            self.status["text"] = "COULDN'T FIND: " + ", ".join(self.missing_disks)[:60].upper()
+            self.missing_disks = []
+
+    def drive_set(self, n, path):
+        """Put a disk in drive n (path=None takes it out)."""
+        if not (self.proc and self.mon_port) or (path and (not path.is_file() or '"' in str(path))):
+            self.status["text"] = "CAN'T CHANGE THAT DISK RIGHT NOW."
+            return
+        self.drive_disks[n] = path
+        self.drive_save()
+        if self.rack:
+            self.rack.update_view()
+        self.status["text"] = "CHANGING DISK..."
+
+        def done(ok):
+            if ok and path:
+                self.drive_busy(n, 5)
+                self.status["text"] = f"DRIVE {n}: {self.disk_label(path)}. PRESS RETURN IF THE GAME ASKS."
+            elif ok:
+                self.status["text"] = f"DRIVE {n} IS EMPTY."
+            else:
+                self.status["text"] = "COULDN'T CHANGE THE DISK. TRY ALT+A IN THE GAME."
+        self.mon_run(self.drive_lines(n, path), done)
+        self.focus_vice()
+
+    def drive_add(self):
+        free = [n for n in (8, 9, 10, 11) if n not in self.drive_disks]
+        if free and self.rack:
+            self.drive_disks[free[0]] = None
+            self.drive_save()
+            self.rack.update_view()
+            self.status["text"] = f"DRIVE {free[0]} ADDED. CLICK ITS LEVER TO PICK A DISK."
+
+    def drive_remove(self, n):
+        if self.drive_disks.pop(n, None):
+            self.mon_run(self.drive_lines(n, None))
+        self.drive_save()
+        if self.rack:
+            self.rack.update_view()
+        self.focus_vice()
+
+    def drive_menu(self, n, event):
+        """The lever was clicked: the other disks from the same folder, any other file, or take it out."""
+        disk = self.drive_disks.get(n)
+        folder = (disk or (GAMES / self.current)).parent
+        menu = tk.Menu(self.rack.win, tearoff=0, font=FONT, bg=LIGHT, fg=BLUE, activebackground=BLUE,
+                       activeforeground=LIGHT)
+        menu.add_command(label=f"DRIVE {n}: " + (str(disk) if disk else "EMPTY"), state="disabled")
+        menu.add_separator()
+        if folder != GAMES and folder.is_dir():
+            key = lambda p: [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", p.name.lower())]
+            for path in sorted((q for q in folder.iterdir() if q.suffix.lower() in DISK_TYPES), key=key):
+                label = self.disk_label(path)
+                label = label if len(label) <= 46 else label[:45] + "..."
+                menu.add_command(label=("IN THE DRIVE: " if path == disk else "") + label,
+                                 command=lambda p=path: self.drive_set(n, p))
+        menu.add_command(label="PICK ANOTHER FILE...", command=lambda: self.drive_browse(n, folder))
+        if disk:
+            menu.add_command(label="TAKE THE DISK OUT", command=lambda: self.drive_set(n, None))
+        menu.tk_popup(event.x_root, event.y_root)
+
+    def drive_browse(self, n, folder):
+        path = filedialog.askopenfilename(parent=self.rack.win if self.rack else self.root,
+                                          title=f"Pick the disk for drive {n}",
+                                          initialdir=str(folder if folder.is_dir() else GAMES),
+                                          filetypes=[("Disk images", "*.d64 *.d71 *.d81 *.g64"), ("All files", "*.*")])
+        if path:
+            self.drive_set(n, Path(path))
+        else:
+            self.focus_vice()
 
     def enter_play(self):
         """Something is running: the Den stays a menu, the picture goes on the TV when VICE's window appears."""
@@ -1336,7 +1712,7 @@ class Den:
         if self.proc and self.proc.poll() is None:
             self.proc.terminate()
         self.close_tv()
-        self.proc = self.hwnd = None
+        self.proc = self.hwnd = self.mon_port = None
         self.basic = False
         self.set_playing(False)
         self.status["text"] = "READY."
@@ -1357,7 +1733,7 @@ class Den:
             else:
                 self.tries += 1
                 if self.tries > 80:  # ~20 seconds: give up and let VICE use its own window
-                    self.proc = None
+                    self.proc = self.mon_port = None
                     self.set_playing(False)
                     self.status["text"] = "VICE OPENED IN ITS OWN WINDOW."
                     return
@@ -1425,6 +1801,10 @@ class Den:
         if self.tv_lights.get():
             self.twinkle()
         self.power_on()
+        if not self.basic and self.mon_port and Image and ImageTk and asset("drive_up.png").is_file():
+            self.rack = DriveRack(self)
+            tv.bind("<Configure>", lambda e: self.rack and e.widget is tv and self.rack.sync(), add="+")
+            self.root.after(7000, self.attach_saved_drives)
 
     def tv_spot(self, want=840):
         """Where the TV opens: beside the Den, never on top of it. Right side first, then left; the Den
@@ -1910,6 +2290,8 @@ class Den:
 
     def tv_top(self):
         self.tv.attributes("-topmost", bool(self.tv_keep_top.get()) or self.tv_full)
+        if self.rack:
+            self.rack.sync()
 
     def tv_fullscreen(self):
         """Fill the screen the TV is on (works on a second display or a real TV)."""
@@ -1941,6 +2323,9 @@ class Den:
         if getattr(self, "lights_job", None):
             self.root.after_cancel(self.lights_job)
             self.lights_job = None
+        if self.rack:
+            self.rack.destroy()
+            self.rack = None
         if self.tv:
             self.tv.destroy()
         self.tv = self.tv_canvas = self.tv_stage = None
