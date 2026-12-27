@@ -10,6 +10,7 @@ by Brian Yonek
 
 - **A menu, and a TV for a screen.** The Den is where you choose what to do. Everything you run (a game, or your own program) plays on a retro TV with rounded corners and no window border. It opens *beside* the Den and never on top of it. Drag it anywhere, resize it, or send it full screen on a second display or a real TV.
 - **It switches on like a real set.** A bright line, a flash of static, a click, then the C64 starts up on screen (`LOAD"*",8,1`, `RUN`) and your game appears.
+- **Disk drives.** A little 1541 drive sits beside the TV for each disk drive the game uses. Click its lever to swap disks, add up to four drives, and the Den remembers them for each game.
 - **Twinkling lights.** Holiday lights around the TV on the right days, in six bulb shapes, with a COLOR knob that changes their color. Or turn them on any day of the year.
 - **Program it yourself.** Click PROGRAM for a real blue READY. screen. Save your work to a file in a folder you can find.
 - **A library, not just a launcher.** Searchable list of your games with a "where I left off" notes box for each one, and last played dates.
@@ -29,7 +30,7 @@ Windows, 64-bit. Built and tested on Windows 11. The exe isn't code-signed, so W
 
 C64 Den is a Python program packaged into an exe with PyInstaller. A few antivirus engines flag that kind of package on sight, whatever is inside it, and the exe isn't code-signed. So you may see a warning.
 
-For build 11, `C64Den.exe` (SHA-256 `20153eadab8fbe12e0a8895073812aca7979b6be6966bc491bbaf74fea9b5bcc`) was checked on VirusTotal on Dec 23, 2026: 4 of 61 engines flagged it (Bkav Pro, CrowdStrike Falcon, DeepInstinct and SecureAge). All four labels are generic, machine-learning style guesses, and none names a malware family. Build 10 scored 2 of 58 on the same kind of check. I'm confident these are false alarms, perform a local scan on the full folder, don't just take my word for it:
+For build 13, `C64Den.exe` (SHA-256 `ea967d68780dd494dc283402c52c126435b63357bfe546f1bd4dd7a903f46673`) was checked on VirusTotal on Dec 27, 2026: 3 of 53 engines flagged it (Bkav Pro, CrowdStrike Falcon and SecureAge). All three labels are generic, machine-learning style guesses, and none names a malware family. Earlier builds scored 2 of 58 (build 10) and 4 of 61 (build 11) on the same kind of check. I'm confident these are false alarms, perform a local scan on the full folder, don't just take my word for it:
 
 - All of the code is in this repo (`c64den.pyw`, one file you can read).
 - The exe is built on GitHub's servers by the public workflow in `.github/workflows/build-exe.yml`, and the VICE download is checked against a fixed hash.
@@ -43,7 +44,7 @@ Every build makes a different exe, so a scan only describes the build it was run
 ![The Den menu](docs/screen-den.png)
 
 - **Add games.** Click **FIND GAMES**, or click **GAMES FOLDER**, drop in your own `.d64 .d71 .d81 .g64 .t64 .tap .prg .crt` files (subfolders are fine) and click **REFRESH**.
-- **Play.** Pick one and click **RUN** (or double-click it, or press Enter). The TV opens beside the Den. Move the mouse over the TV and your keyboard goes to the game. **F12** opens VICE's own menu for joystick settings, disk swapping and more. **STOP**, or the TV's red power button, closes the game.
+- **Play.** Pick one and click **RUN** (or double-click it, or press Enter). The TV opens beside the Den. Move the mouse over the TV and your keyboard goes to the game. **F12** opens VICE's own menu for joystick settings and more. For disks, use the drive beside the TV (see Disk drives below). **STOP**, or the TV's red power button, closes the game.
 - **Notes.** Type in the *where I left off* box. They save on their own. They're reminders, not game saves.
 
 ## The TV
@@ -64,6 +65,8 @@ The lights come on by themselves on the right days: little warm-white bulbs in D
 | Click the red **POWER** button | Turn the TV off. This closes the game, so save your work first |
 
 ## Disk drives
+
+![The TV with three disk drives beside it](docs/drives.png)
 
 A game that starts from a disk puts a 1541 drive beside the TV, with that disk in it. The label across the top shows the file name and its folder. The drive follows the TV around.
 
@@ -160,10 +163,11 @@ Copy `dist\C64Den.exe` next to the `VICE` and `assets` folders.
 
 ## How it works
 
-The whole app is one Python file, `c64den.pyw`, plus the TV picture in `assets/`.
+The whole app is one Python file, `c64den.pyw`, plus the TV and disk drive pictures in `assets/`.
 
 - VICE is a separate program. The Den finds its window by process id, strips the title bar and re-parents it into the glass of the TV using Win32 calls through `ctypes`. The SDL2 build of VICE is used on purpose: the GTK build insists on its own size and position and doesn't embed well.
 - The TV is a normal Tk window with its title bar stripped and a see-through colour key for the rounded corners. The picture is clipped to a rounded region to match the tube. Windows doesn't hand the keyboard to a window living inside another program's frame, so the Den hands it back whenever the TV is active.
+- The disk drives are a second borderless window that sits beside the TV and follows it. Each drive is a photo with two lever poses and drawn-on lights. The window is a no-activate tool window, so clicking it never takes the keyboard from the game. To change a disk the Den starts VICE with its remote monitor listening on a free port on `127.0.0.1` only (this computer, nothing from outside), then sends `attach` and `detach` commands to it. Drives 9 to 11 are switched on the same way. Each game's drives are saved in `den_data.json`.
 - The lights are small PIL-drawn sprites placed along a path around the TV and flipped between lit and dim. They're hard-edged on purpose: the window's colour key can't do partial transparency.
 - The power-on and start-up screens are drawn over the glass. The start-up text is rendered with the C64's own character ROM that ships with VICE.
 - Programming mode starts VICE with drive 8 pointed at the `programs` folder (a host-file-system drive), so `SAVE"NAME",8` writes a real file.
@@ -174,6 +178,8 @@ The whole app is one Python file, `c64den.pyw`, plus the TV picture in `assets/`
 
 - Windows only. The TV needs Win32 window embedding.
 - Multi-disk games show each disk as its own entry. Swap disks by clicking the drive beside the TV.
+- Only the disk in drive 8 starts automatically. Drives 9 to 11 matter only to the few games that use more than one drive. Most multi-disk games just want you to swap the disk in drive 8.
+- The drive's red light is a show for a few seconds after a disk goes in. It isn't VICE's real drive light.
 - Archive items that hold only a zip file aren't downloadable yet.
 - Two games with the same file name in different folders look identical in the list.
 - Renaming a game file loses its notes.
