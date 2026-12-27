@@ -1021,14 +1021,15 @@ class DriveRack:
     """The disk drives beside the TV: a picture of a 1541 for each drive, stacked. Click one to pick its disk."""
     ART_W, ART_H = 1080, 585  # the drive pictures' own size
     STRIP = (54, 82, 1026, 192)  # the label across the top, in the picture's own pixels
-    GREEN, RED, LED_R = (81, 463), (285, 460), 30
+    GREEN, RED = (81, 463), (285, 460)  # the two lights, and each light picture's radius:
+    LED_R = {"led_green_on": 44, "led_red_on": 30}
     X_AT, X_R = (1018, 44), 34  # the little x that takes a drive away
     GAP, PLUS_H = 8, 30
 
     def __init__(self, app):
         self.app, self.w, self.cache, self.imgs, self.lit, self.job = app, 300, {}, {}, {}, None
         self.art = {name: Image.open(asset(name + ".png")).convert("RGBA")
-                    for name in ("drive_up", "drive_down", "led_red_on", "led_green_off")}
+                    for name in ("drive_up", "drive_down", "led_red_on", "led_green_on")}
         self.shown = None  # (count, width) the window was last laid out for
         win = self.win = tk.Toplevel(app.root)
         win.title("C64 Den Drives")
@@ -1061,18 +1062,17 @@ class DriveRack:
         n, step = self.count(), self.drive_h() + self.GAP
         return self.w, n * step + (self.PLUS_H if n < 4 else 0) - (self.GAP if n == 4 else 0)
 
-    def photo(self, down, green, red):
-        key = (self.w, down, green, red)
+    def photo(self, down, red):
+        key = (self.w, down, red)
         if key not in self.cache:
             s, size = self.w / self.ART_W, (self.w, self.drive_h())
             base = self.art["drive_down" if down else "drive_up"].resize(size, Image.LANCZOS)
 
             def put(name, centre):
-                side = max(2, round(2 * self.LED_R * s))
+                side = max(2, round(2 * self.LED_R[name] * s))
                 patch = self.art[name].resize((side, side), Image.LANCZOS)
                 base.paste(patch, (round(centre[0] * s) - side // 2, round(centre[1] * s) - side // 2), patch)
-            if not green:
-                put("led_green_off", self.GREEN)
+            put("led_green_on", self.GREEN)  # the power light: on whenever the drive is there
             if red:
                 put("led_red_on", self.RED)
             out = Image.new("RGB", size, TV_KEY)
@@ -1107,8 +1107,8 @@ class DriveRack:
         room = x1 - x0 - 12
         for i, n in enumerate(slots):
             top, disk = i * step, app.drive_disks[n]
-            self.imgs[n] = c.create_image(0, top, image=self.photo(disk is not None, disk is not None,
-                                                                   self.lit.get(n, False)), anchor="nw")
+            self.imgs[n] = c.create_image(0, top, image=self.photo(disk is not None, self.lit.get(n, False)),
+                                         anchor="nw")
             if disk:
                 c.create_text(x0 + 8, top + y0 + (y1 - y0) * 0.30, anchor="w", font=big, fill="#EADFB4",
                               text=self.fit(f"{n}: ", disk.name, big, room))
@@ -1163,7 +1163,7 @@ class DriveRack:
             if lit != self.lit.get(n, False):
                 self.lit[n] = lit
                 disk = app.drive_disks.get(n)
-                self.canvas.itemconfig(img, image=self.photo(disk is not None, disk is not None, lit))
+                self.canvas.itemconfig(img, image=self.photo(disk is not None, lit))
         self.job = self.win.after(110, self.pulse)
 
     def where(self, event):
