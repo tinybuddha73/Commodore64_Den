@@ -73,7 +73,7 @@ A game that starts from a disk puts a 1541 drive beside the TV, with that disk i
 - **Click a drive** to pick a disk. The list shows the other disks from the same game folder (Disk 1, Disk 2, Side B...), **PICK ANOTHER FILE** finds any disk on your computer, and **TAKE THE DISK OUT** empties the drive. Press RETURN in the game if it asks.
 - **+ ADD A DRIVE** adds drive 9, 10 or 11 (a few games use more than one drive). The small **x** on a drive takes it away again.
 - The Den remembers your drives for each game. Drive 8 always starts with the disk you ran, the others come back as you left them.
-- The red light flickers for a few seconds after a disk goes in. It's a show, not the drive's real light.
+- The red light blinks and stays lit for random stretches for a few seconds after a disk goes in. That's a show. With real disk speed on, **OPTIONS > REAL DRIVE LIGHTS** makes it follow the drive's real light instead, at the cost of slowing the game by up to a fifth.
 
 When a game starts, the TV shows the C64 starting up before your game takes over:
 
@@ -125,6 +125,7 @@ The OPTIONS button has:
 
 - **Old TV screen look (CRT):** soft scan lines and glow, like a real tube. On by default.
 - **Real disk speed:** no fast-forward. You watch the LOAD, the SEARCHING and the drive noise, and you wait, like in 1985. Off by default, so games start fast.
+- **Real drive lights:** only for real disk speed. The red light on each drive follows the drive's actual light, so you see it work as the game reads the disk. Checking the light stops the game for a moment, about four times a second, which slows the game by up to a fifth, so it's off by default. Without it, the red light blinks and stays lit for random stretches for a few seconds after a disk goes in. In the default fast mode VICE never runs the drive at all, so there is no real light to follow.
 - **TV sounds:** a quiet click and hum when the TV turns on and off, and a soft bit of drive noise while a game starts. On by default.
 - **TV lights** and **light style:** see above.
 - **How to program the C64**, **find VICE** (only if the Den can't find it) and **open the programs folder**.
@@ -179,7 +180,7 @@ The whole app is one Python file, `c64den.pyw`, plus the TV and disk drive pictu
 - Windows only. The TV needs Win32 window embedding.
 - Multi-disk games show each disk as its own entry. Swap disks by clicking the drive beside the TV.
 - Only the disk in drive 8 starts automatically. Drives 9 to 11 matter only to the few games that use more than one drive. Most multi-disk games just want you to swap the disk in drive 8.
-- The drive's red light is a show for a few seconds after a disk goes in. It isn't VICE's real drive light.
+- The drive's red light is a show for a few seconds after a disk goes in, unless you turn on OPTIONS > REAL DRIVE LIGHTS (real disk speed only, slows the game by up to a fifth).
 - Archive items that hold only a zip file aren't downloadable yet.
 - Two games with the same file name in different folders look identical in the list.
 - Renaming a game file loses its notes.

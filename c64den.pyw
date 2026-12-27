@@ -9,6 +9,7 @@ import random
 import queue
 import re
 import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -317,6 +318,11 @@ interrupt."""),
   CRT LOOK            scanlines and a little blur, like a real set
   REAL DISK SPEED     loads the slow, noisy old way, with drive
                       sounds. Off by default so games start fast
+  REAL DRIVE LIGHTS   with REAL DISK SPEED on, the red light on each
+                      drive follows the real drive light. Checking it
+                      slows the game by up to a fifth, so it is off
+                      by default. Without it the light flickers for
+                      a few seconds after a disk goes in
   TV SOUNDS           the click and hum when the TV switches on
                       and off, and a quiet bit of drive noise
   HIDE ADULT TITLES   keeps adult titles out of FIND GAMES. On by
@@ -1028,6 +1034,7 @@ class DriveRack:
 
     def __init__(self, app):
         self.app, self.w, self.cache, self.imgs, self.lit, self.job = app, 300, {}, {}, {}, None
+        self.blink = {}
         self.art = {name: Image.open(asset(name + ".png")).convert("RGBA")
                     for name in ("drive_up", "drive_down", "led_red_on", "led_green_on")}
         self.shown = None  # (count, width) the window was last laid out for
@@ -1156,15 +1163,25 @@ class DriveRack:
         win.attributes("-topmost", bool(app.tv_keep_top.get()))
 
     def pulse(self):
-        """The red lights flicker on a drive that was just given a disk."""
+        """Each drive's red light blinks and stays lit for random stretches while the drive is busy. Busy means the
+        real light is on (REAL DRIVE LIGHTS) or a disk went in a moment ago."""
         app, now = self.app, time.time()
         for n, img in self.imgs.items():
-            lit = app.busy_until.get(n, 0) > now and random.random() < 0.55
+            active = app.led_on.get(n, False) if app.led_port else app.busy_until.get(n, 0) > now
+            state = self.blink.setdefault(n, [False, 0.0])  # [lit, until when]
+            if not active:
+                state[:] = [False, 0.0]
+            elif now >= state[1]:
+                state[0] = not state[0]
+                if state[0]:  # lit: usually a short blink, sometimes it stays on a while
+                    state[1] = now + (random.uniform(0.8, 1.8) if random.random() < 0.15 else random.uniform(0.1, 0.55))
+                else:
+                    state[1] = now + random.uniform(0.05, 0.35)
+            lit = state[0]
             if lit != self.lit.get(n, False):
                 self.lit[n] = lit
-                disk = app.drive_disks.get(n)
-                self.canvas.itemconfig(img, image=self.photo(disk is not None, lit))
-        self.job = self.win.after(110, self.pulse)
+                self.canvas.itemconfig(img, image=self.photo(self.app.drive_disks.get(n) is not None, lit))
+        self.job = self.win.after(60, self.pulse)
 
     def where(self, event):
         """Which drive (and the spot on its picture) was the mouse over? (None, None) for the + button."""
@@ -1205,6 +1222,7 @@ class Den:
         self.files, self.shown, self.current = [], [], None
         self.proc, self.hwnd, self.tries, self.old_size = None, None, 0, None
         self.mon_port = self.boot_disk = self.rack = None  # VICE's remote monitor port, the started disk, the drives
+        self.led_port, self.led_stop, self.led_on = None, None, {}  # the real-light port, its stop flag, what it saw
         self.mon_lock, self.drive_disks, self.busy_until, self.missing_disks = threading.Lock(), {}, {}, []
         self.tv = self.tv_canvas = self.tv_stage = self.tv_photo = self.tv_art = None
         self.target = None  # the frame VICE currently lives in
@@ -1214,7 +1232,7 @@ class Den:
         self.tv_shade = self.anim_job = None
         self.tv_off = False
         saved = self.data.setdefault("options", {})
-        self.opts = {name: tk.BooleanVar(value=saved.get(name, name != "real_load")) for name in ("crt", "real_load", "sounds", "hide_adult")}
+        self.opts = {name: tk.BooleanVar(value=saved.get(name, name not in ("real_load", "real_light"))) for name in ("crt", "real_load", "real_light", "sounds", "hide_adult")}
         GAMES.mkdir(exist_ok=True)
         first_time = not PROGRAMS.exists()
         PROGRAMS.mkdir(exist_ok=True)
@@ -1290,6 +1308,8 @@ class Den:
         menu.add_checkbutton(label="OLD TV SCREEN LOOK (CRT)", variable=self.opts["crt"], command=self.options_changed)
         menu.add_checkbutton(label="REAL DISK SPEED (SLOW, WITH STRIPES)", variable=self.opts["real_load"],
                              command=self.options_changed)
+        menu.add_checkbutton(label="REAL DRIVE LIGHTS (REAL DISK SPEED ONLY, SLOWS THE GAME)",
+                             variable=self.opts["real_light"], command=self.options_changed)
         menu.add_checkbutton(label="TV SOUNDS", variable=self.opts["sounds"], command=self.options_changed)
         menu.add_checkbutton(label="HIDE ADULT TITLES IN FIND GAMES", variable=self.opts["hide_adult"],
                              command=self.options_changed)
@@ -1482,7 +1502,7 @@ class Den:
         if self.proc:
             self.status["text"] = "SOMETHING IS ALREADY RUNNING. PRESS STOP FIRST."
             return
-        self.mon_port = self.boot_disk = None
+        self.mon_port = self.boot_disk = self.led_port = None
         if not (basic or self.current):
             return
         if not basic and self.current.startswith("../programs/"):
@@ -1508,6 +1528,9 @@ class Den:
                 cmd = [vice, *self.vice_args(), "-remotemonitor", "-remotemonitoraddress",
                        f"ip4://127.0.0.1:{self.mon_port}", "-autostart", str(GAMES / self.current)]
                 self.drive_load_saved()
+                if self.opts["real_load"].get() and self.opts["real_light"].get():  # a second door, only to read the drive lights
+                    self.led_port = free_port()
+                    cmd += ["-binarymonitor", "-binarymonitoraddress", f"ip4://127.0.0.1:{self.led_port}"]
             proc = subprocess.Popen(cmd, cwd=str(Path(vice).parent))
         except OSError as err:
             messagebox.showerror("C64 Den", f"VICE would not start:\n{err}")
@@ -1617,6 +1640,67 @@ class Den:
                                              for n, p in sorted(self.drive_disks.items())}
         self.save()
 
+    def start_led_poller(self):
+        """REAL DRIVE LIGHTS: now and then, ask VICE's second monitor what each drive's red light is doing.
+        Every look stops the game for a moment (about 50 ms), which is why this is optional."""
+        port = self.led_port
+        stop = self.led_stop = threading.Event()
+        self.led_on = {}
+
+        def work():
+            sock = None
+            for _ in range(80):
+                if stop.is_set():
+                    return
+                try:
+                    sock = socket.create_connection(("127.0.0.1", port), timeout=2)
+                    break
+                except OSError:
+                    time.sleep(0.25)
+            if not sock:
+                return
+
+            def take(n):
+                data = b""
+                while len(data) < n:
+                    part = sock.recv(n - len(data))
+                    if not part:
+                        raise OSError("closed")
+                    data += part
+                return data
+            rid = 0
+            try:
+                while not stop.wait(0.25):
+                    drives = sorted(n for n, path in list(self.drive_disks.items()) if path)
+                    if not drives:
+                        continue
+                    with self.mon_lock:
+                        asked, packet = {}, b""
+                        for n in drives:  # read byte $1C00 of each drive (bit 3 is its red light)
+                            rid += 1
+                            body = struct.pack("<BHHBH", 0, 0x1C00, 0x1C00, n - 7, 0)
+                            packet += struct.pack("<BBIIB", 2, 2, len(body), rid, 0x01) + body
+                            asked[rid] = n
+                        rid += 1
+                        packet += struct.pack("<BBIIB", 2, 2, 0, rid, 0xAA)  # then let the game carry on
+                        sock.sendall(packet)
+                        sock.settimeout(2)
+                        seen, resumed = {}, False
+                        while not (resumed and len(seen) == len(asked)):
+                            _, _, size, kind, err, ident = struct.unpack("<BBIBBI", take(12))
+                            data = take(size)
+                            if ident in asked:
+                                seen[asked[ident]] = data[2] if (not err and len(data) >= 3) else None
+                            if kind == 0x63:  # "resumed"
+                                resumed = True
+                    for n, value in seen.items():
+                        self.led_on[n] = value is not None and bool(value & 8)
+            except (OSError, struct.error):
+                pass
+            finally:
+                sock.close()
+        threading.Thread(target=work, daemon=True).start()
+
     def drive_busy(self, n, secs):
         """Make drive n's red light flicker for a while (the real light isn't something VICE lets us read)."""
         self.busy_until[n] = time.time() + secs
@@ -1712,10 +1796,12 @@ class Den:
         """Stop whatever is running, turn the TV off and go back to the menu."""
         if not (self.proc or self.tv):
             return
+        if self.led_stop:
+            self.led_stop.set()
         if self.proc and self.proc.poll() is None:
             self.proc.terminate()
         self.close_tv()
-        self.proc = self.hwnd = self.mon_port = None
+        self.proc = self.hwnd = self.mon_port = self.led_port = None
         self.basic = False
         self.set_playing(False)
         self.status["text"] = "READY."
@@ -1736,7 +1822,7 @@ class Den:
             else:
                 self.tries += 1
                 if self.tries > 80:  # ~20 seconds: give up and let VICE use its own window
-                    self.proc = self.mon_port = None
+                    self.proc = self.mon_port = self.led_port = None
                     self.set_playing(False)
                     self.status["text"] = "VICE OPENED IN ITS OWN WINDOW."
                     return
@@ -1809,6 +1895,10 @@ class Den:
             self.root.after(200, self.focus_vice)
             tv.bind("<Configure>", lambda e: self.rack and e.widget is tv and self.rack.sync(), add="+")
             self.root.after(7000, self.attach_saved_drives)
+            if self.led_port:
+                self.start_led_poller()
+            elif self.boot_disk:
+                self.drive_busy(8, 4)  # the game is loading: the red light flickers
 
     def tv_spot(self, want=840):
         """Where the TV opens: beside the Den, never on top of it. Right side first, then left; the Den
