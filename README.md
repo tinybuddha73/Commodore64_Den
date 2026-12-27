@@ -28,16 +28,16 @@ Windows, 64-bit. Built and tested on Windows 11. The exe isn't code-signed, so W
 
 ### Antivirus warnings
 
-C64 Den is a Python program packaged into an exe with PyInstaller. A few antivirus engines flag that kind of package on sight, whatever is inside it, and the exe isn't code-signed. So you may see a warning.
+C64 Den is a Python program packaged into an exe with PyInstaller, and the exe isn't code-signed. A few antivirus engines flag that kind of package on sight, whatever is inside it. So you may see a warning, and the exe may be flagged on a scan.
 
-For build 13, `C64Den.exe` (SHA-256 `ea967d68780dd494dc283402c52c126435b63357bfe546f1bd4dd7a903f46673`) was checked on VirusTotal on Dec 27, 2026: 3 of 53 engines flagged it (Bkav Pro, CrowdStrike Falcon and SecureAge). All three labels are generic, machine-learning style guesses, and none names a malware family. Earlier builds scored 2 of 58 (build 10) and 4 of 61 (build 11) on the same kind of check. I'm confident these are false alarms, perform a local scan on the full folder, don't just take my word for it:
+I've scanned several builds on VirusTotal, and the results are nearly the same every time. Only 2 to 4 engines out of roughly 55 to 60 flag the exe, and it's mostly the same few (Bkav Pro, CrowdStrike Falcon, SecureAge, and sometimes DeepInstinct). Every label is a generic malware or machine-learning guess, and none has ever named a malware family. I'm confident these are machine-learning false alarms caused by the PyInstaller packaging, not by anything in the code. Perform a local scan on the full folder, don't just take my word for it:
 
 - All of the code is in this repo (`c64den.pyw`, one file you can read).
 - The exe is built on GitHub's servers by the public workflow in `.github/workflows/build-exe.yml`, and the VICE download is checked against a fixed hash.
 - You can build it yourself (see "Build it yourself" below), or skip the exe and run `c64den.pyw` with Python.
 - You can scan the exe yourself: unzip the release and upload `C64Den.exe` to [VirusTotal](https://www.virustotal.com).
 
-Every build makes a different exe, so a scan only describes the build it was run on.
+Every build makes a different exe, so a scan only describes the build it was run on. I've stopped posting a score for each build, because it would say the same thing each time.
 
 ## Quick start
 
